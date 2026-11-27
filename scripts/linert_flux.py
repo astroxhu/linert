@@ -2,7 +2,7 @@
 """Compute H2 S(1)-S(9) moment maps, fluxes, and emitting areas.
 
 The script projects an Athena++ snapshot onto an observer grid, renders each
-H2 rovibrational line with the LTE radiative-transfer solver, and reports
+H2 pure rotational line with the LTE radiative-transfer solver, and reports
 
 * velocity-integrated intensities,
 * integrated fluxes in erg s^-1 cm^-2 and Jy km s^-1,

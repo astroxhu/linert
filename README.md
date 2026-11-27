@@ -3,7 +3,7 @@
 `linert` is a compact Python toolkit for synthetic line observations of
 Athena++ protoplanetary-disk simulations. It combines a Numba-accelerated
 line-of-sight sampler with an LTE radiative-transfer solver and is optimized
-for the H$_2$ rovibrational $S(1)$–$S(9)$ lines (4.7–17 $\mu$m), while
+for the H$_2$ pure rotational $S(1)$–$S(9)$ lines (4.7–17 $\mu$m), while
 supporting any line list in RADMC-3D format 1.
 
 Given a 3D snapshot, `linert` produces:
@@ -281,7 +281,7 @@ fluxes, and emitting-area calculations.
 If `linert` contributes to a publication, please describe the method (LTE line
 radiative transfer with Doppler-shifted Gaussian profiles and a formal
 solution along ray-traced lines of sight) and cite the relevant Athena++,
-RADMC-3D line-list, and H$_2$ transition-data sources used in your study.
+the HITRAN2024 H$_2$ line data, and the RADMC-3D line-list format used in your study.
 
 ## License
 
