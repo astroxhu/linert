@@ -1,0 +1,207 @@
+"""Export Athena++ snapshots to NumPy arrays for radiative transfer.
+
+The script reads the hydrodynamics snapshot (``out1``) and the matching
+chemistry/temperature snapshot (``out2``), converts them to CGS units, and
+writes the arrays consumed by ``linert.py`` and ``linert_flux.py`` into
+``<dir>/radmc_input/``.
+
+The ``name`` argument is the snapshot prefix *without* the ``.out1`` suffix.
+"""
+
+import argparse
+import os
+import sys
+
+import matplotlib
+
+if "--show" in sys.argv:
+    matplotlib.use("macosx" if sys.platform == "darwin" else "TkAgg")
+else:
+    matplotlib.use("Agg")
+
+import matplotlib.pyplot as plt
+from matplotlib.colors import LogNorm
+import numpy as np
+
+from linert import my_athena_read
+
+parser = argparse.ArgumentParser(
+    description="Export Athena++ snapshots and chemistry for line RT."
+)
+parser.add_argument("dir", type=str, help="Directory containing the snapshots.")
+parser.add_argument("name", type=str, help="Snapshot prefix without '.out1'.")
+parser.add_argument("step", type=str, help="Snapshot step number.")
+parser.add_argument("level", type=int, help="AMR level to read.")
+parser.add_argument(
+    "--show",
+    action="store_true",
+    help="Display the diagnostic figure (otherwise use the Agg backend).",
+)
+args = parser.parse_args()
+
+directory = args.dir
+name = args.name
+step = args.step
+level = args.level
+
+namehdf5 = f"{directory}/{name}.out1.{step}.athdf"
+namehdf5b = f"{directory}/{name}.out2.{step}.athdf"
+
+mag=False
+addrot=False
+SCALING=1.
+
+c=2.997e10
+e=4.80321e-10 # CGS electron charge
+G=6.674e-8
+k_B=1.38064852e-16 #cgs
+MSUN=1.98e33
+TUNIT=5022635.6
+TUNIT=31556926.#/2/np.pi*SCALING**1.5
+LUNIT=1.49597871e13*SCALING
+mu=2.4
+M_P=1.6726219e-24
+dslope=-2.2218
+tslope=-0.57
+rho0=M_P #4.8e12*(10.**(-dslope))*M_P*SCALING**(dslope)
+PUNIT=rho0*(LUNIT/TUNIT)**2
+magunit=(4.*np.pi*PUNIT)**0.5
+TempUNIT = (LUNIT/TUNIT)**2*mu*M_P/k_B*SCALING**(1+tslope)
+
+vol_func = lambda rm,rp,thetam,thetap,phim,phip: \
+            1.0/3.0*(rp**3-rm**3) * abs(np.cos(thetam)-np.cos(thetap)) * (phip-phim)
+
+RHOUNIT=rho0
+
+sigmaunit=RHOUNIT*LUNIT
+omega0=10**-1.5
+rH = 10.*(0.001/3)**(1./3.)
+pl_coor=(-10.,0.)
+
+# Spatial box requested from the AMR snapshot: full radial, polar, azimuthal
+# domain.  Adjust the radial range if the simulation is larger than 1000 AU.
+box = [[0, 1000], [0.0, np.pi], [0.0, 2.0 * np.pi]]
+
+data0 = my_athena_read.readhdf5refbox(
+    namehdf5, box, level=level, save=False, subsample=True
+)
+data1 = data0
+output_dir = f"{directory}/radmc_input"
+
+if mag:
+  Bcc1=data1['Bcc1']
+  Bcc2=data1['Bcc2']
+  Bcc3=data1['Bcc3']
+
+  np.save(output_dir+'/Bcc1'+step+'.npy',Bcc1)
+  np.save(output_dir+'/Bcc2'+step+'.npy',Bcc2)
+  np.save(output_dir+'/Bcc3'+step+'.npy',Bcc3)
+
+x1f = data1['x1f'][:]*SCALING
+x2f = data1['x2f'][:]
+x3f = data1['x3f'][:]
+print("x2f step",x2f[1]-x2f[0])
+print("x3f",x3f)
+x1c = np.sqrt(x1f[1:]*x1f[:-1])
+x2c = 0.5*(data1['x2f'][1:]+data1['x2f'][:-1])
+x3c = 0.5*(data1['x3f'][1:]+data1['x3f'][:-1])
+nx1=len(x1c)
+nx2=len(x2c)
+nx3=len(x3c)
+
+if nx3==1:
+  phii = np.array([0.,np.pi*2]) # axis symmetry
+else:
+  phii = x3f
+
+r_gridf,theta_gridf = np.meshgrid(x1f, x2f)
+
+x_gridf = r_gridf * np.sin(theta_gridf)
+y_gridf = r_gridf * np.cos(theta_gridf)
+
+idxmid=np.argmin(abs(x2c-np.pi/2))
+
+if addrot:
+  for k in range(nx3):
+    for j in range(nx2):
+      for i in range(nx1):
+        R=x1c[i]*np.sin(x2c[j])/SCALING
+        data1['vel3'][k,j,i]+=omega0*R
+
+# Ensure the output directory exists.
+if not os.path.exists(output_dir):
+    os.makedirs(output_dir)
+
+rho=data1['rho']*RHOUNIT
+
+mass_tot=0.
+for i in range(nx1):
+  x1m=x1f[i]*LUNIT
+  x1p=x1f[i+1]*LUNIT
+  for j in range(nx2):
+    x2m=x2f[j]
+    x2p=x2f[j+1]
+    for k in range(nx3):
+      x3m=phii[k]
+      x3p=phii[k+1]
+      vol = vol_func(x1m, x1p, x2m, x2p, x3m, x3p)
+      mass_tot+=vol*rho[k,j,i]
+
+if abs(x2f[-1]-np.pi/2)<0.01:
+  mass_tot *=2
+print('mass_tot',mass_tot, " mass in msun", mass_tot/MSUN)
+
+
+
+
+vel1=data1['vel1']*LUNIT/TUNIT
+vel2=data1['vel2']*LUNIT/TUNIT
+vel3=data1['vel3']*LUNIT/TUNIT
+
+#T=data1['press']/data1['rho']*TempUNIT
+data2 = my_athena_read.readhdf5refbox(namehdf5b,box,level=level,save=False,subsample=True)
+T=data2['T']
+np.save(output_dir+'/x1f.npy',x1f)
+np.save(output_dir+'/x2f.npy',x2f)
+np.save(output_dir+'/x3f.npy',x3f)
+np.save(output_dir+'/T'+step+'.npy',T)
+np.save(output_dir+'/rho'+step+'.npy',rho)
+np.save(output_dir+'/vel1'+step+'.npy',vel1)
+np.save(output_dir+'/vel2'+step+'.npy',vel2)
+np.save(output_dir+'/vel3'+step+'.npy',vel3)
+np.save(output_dir+'/CO'+step+'.npy',data2['CO'])
+np.save(output_dir+'/C'+step+'.npy',data2['C'])
+np.save(output_dir+'/HCO+'+step+'.npy',data2['HCO+'])
+np.save(output_dir+'/N2H+'+step+'.npy',data2['N2H+'])
+np.save(output_dir+'/H2'+step+'.npy',data2['H2'])
+
+
+rhomid1d=np.mean(rho[:,idxmid,:],axis=0)
+Tmid1d=np.mean(T[:,idxmid,:],axis=0)
+vel3mid1d=np.mean(vel3[:,idxmid,:],axis=0)
+
+
+fig=plt.figure(figsize=(9,7))
+ax=plt.subplot(321)
+ax.plot(x1c,rhomid1d)
+ax=plt.subplot(323)
+ax.plot(x1c,vel3mid1d)
+ax=plt.subplot(325)
+ax.plot(x1c,Tmid1d)
+ax=plt.subplot(326)
+im=ax.pcolormesh(x_gridf,y_gridf,np.mean(T,axis=0))
+plt.colorbar(im)
+if mag:
+  bcc1=vel3
+  ax=plt.subplot(322)
+  im=ax.pcolormesh(x_gridf,y_gridf,np.mean(bcc1,axis=0),cmap='turbo')
+  plt.colorbar(im)
+
+
+plt.show()
+
+r0=10
+mu=2.3
+T1=305*r0**-0.57
+hr0=np.sqrt(T1*k_B/mu/M_P)/np.sqrt(G*MSUN/r0/LUNIT)
+print('quick hr0 calc',hr0,T1)

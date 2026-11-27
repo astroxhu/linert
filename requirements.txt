@@ -1,0 +1,8 @@
+numpy>=1.20
+scipy>=1.7
+matplotlib>=3.4
+h5py>=3.0
+numba>=0.55
+cmasher>=1.6
+shapely>=1.8
+molmass>=2022.10

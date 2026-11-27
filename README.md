@@ -1,0 +1,289 @@
+# linert
+
+`linert` is a compact Python toolkit for synthetic line observations of
+Athena++ protoplanetary-disk simulations. It combines a Numba-accelerated
+line-of-sight sampler with an LTE radiative-transfer solver and is optimized
+for the H$_2$ rovibrational $S(1)$–$S(9)$ lines (4.7–17 $\mu$m), while
+supporting any line list in RADMC-3D format 1.
+
+Given a 3D snapshot, `linert` produces:
+
+- spectral channel maps at arbitrary inclination and position angle;
+- velocity-integrated (moment-0) maps;
+- integrated line fluxes in erg s$^{-1}$ cm$^{-2}$ and Jy km s$^{-1}$;
+- emitting-area contours, enclosed gas masses, and mean column densities;
+- optional 3×3 multi-line figures for the H$_2$ $S(1)$–$S(9)$ series.
+
+The toolkit was developed for spatially resolved studies of warm molecular gas
+in disk surfaces, inner disks, and magnetized disk winds.
+
+## Scientific Method
+
+`linert` assumes local thermodynamic equilibrium (LTE) and solves the formal
+solution of radiative transfer along each line of sight. For a transition with
+rest frequency $\nu_0$, the lower-level population is
+
+$$
+\frac{n_l}{n_{\rm tot}} = \frac{g_l}{Q(T)}\exp\left(-\frac{E_l}{k_{\rm B}T}\right),
+$$
+
+where $Q(T)$ is the partition function interpolated from the RADMC-3D line
+list. The integrated absorption coefficient is
+
+$$
+\alpha_{\rm int} =
+\frac{c^2}{8\pi\nu_0^2}\,
+A_{ul}\,
+\frac{g_u}{Q(T)}\,
+n_{\rm H_2}\,
+\exp\left(-\frac{E_l}{k_{\rm B}T}\right)
+\left[1-\exp\left(-\frac{h\nu_0}{k_{\rm B}T}\right)\right].
+$$
+
+Each cell contributes a Doppler-shifted Gaussian profile,
+
+$$
+\phi(\nu)=\frac{1}{\sqrt{\pi}\Delta\nu_D}
+\exp\left[-\frac{(\nu-\nu_c)^2}{\Delta\nu_D^2}\right],
+\qquad
+\Delta\nu_D=\frac{\nu_0}{c}\sqrt{\frac{2k_{\rm B}T}{m_{\rm H_2}}},
+\qquad
+\nu_c=\nu_0\left(1-\frac{v_{\rm LOS}}{c}\right),
+$$
+
+where $v_{\rm LOS}$ is the local velocity projected onto the line of sight.
+The optical depth and emergent intensity are advanced cell by cell:
+
+$$
+\Delta\tau_k = \alpha_{{\rm int},k}\,\phi_k(\nu)\,\Delta s_k,
+$$
+
+$$
+I_\nu^{k+1}=I_\nu^{k}e^{-\Delta\tau_k}
++B_\nu(T_k)\left(1-e^{-\Delta\tau_k}\right),
+$$
+
+with $B_\nu(T)$ the Planck function. The default background intensity is zero.
+The resulting cube $I_\nu(x,y,v)$ is integrated over frequency to form
+moment-0 maps,
+
+$$
+W(x,y)=\int I_\nu(x,y)\,d\nu,
+$$
+
+and summed over pixels to obtain the integrated line flux
+$F=\sum_{\rm pix} W(x,y)\,\Omega_{\rm pix}$.
+
+## Installation
+
+The repository is an installable Python package with command-line scripts.
+
+```bash
+git clone git@github.com:astroxhu/linert.git
+cd linert
+python -m pip install -e .
+```
+
+Alternatively, install the dependencies directly:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+Requirements: Python 3.8+, `numpy`, `scipy`, `matplotlib`, `h5py`, `numba`,
+`cmasher`, and `shapely`. The optional `molmass` dependency is used only by
+`linert.nonideal`.
+
+## Quick Start
+
+### Single-line channel maps or moment 0
+
+```bash
+python scripts/render_line.py <dir> <sim>.out1 <step> \
+    --target_id 49 \
+    --moment0 \
+    --save_npy \
+    --incl 45 \
+    --log_scale
+```
+
+The `name` argument must include the `.out1` suffix so that the code can find
+the matching `.out2` chemistry snapshot. Without `--moment0`, an interactive
+channel-map viewer opens with a slider over 21 spectral channels spanning
+$\pm10$ km s$^{-1}$.
+
+### H$_2$ fluxes, emitting areas, and masses
+
+```bash
+python scripts/linert_flux.py <dir> <sim>.out1 <step> \
+    --incl 90 \
+    --dist_pc 100 \
+    --contour \
+    --save_npy \
+    --plot \
+    --saveplot \
+    --output momentspec_3x3_grid.png
+```
+
+The `--contour` option requires the `radmc_input/` arrays written by
+`scripts/radmc_genchem.py`:
+
+```bash
+python scripts/radmc_genchem.py <dir> <sim> <step> <level>
+```
+
+Here `<sim>` is the snapshot prefix **without** the `.out1` suffix.
+
+### Auxiliary utilities
+
+```bash
+python scripts/calc_h2_tex.py --fraction 0.1
+python scripts/getdiskprofvphi.py
+python scripts/pygetgassig.py <dir> <sim>.out1 <step> rho
+```
+
+## Input Data
+
+For a simulation named `<sim>` at step `<step>` inside directory `<dir>`:
+
+- `<dir>/<sim>.out1.<step>.athdf` — hydrodynamics: `x1f`, `x2f`, `x3f`,
+  `vel1`, `vel2`, `vel3`
+- `<dir>/<sim>.out2.<step>.athdf` — chemistry and temperature: `H2`, `T`
+
+The bundled line list is `linert/data/linelist_h2.inp`. The H$_2$
+$S(1)$–$S(9)$ IDs used by `linert_flux.py` are
+
+| Line | ID | $\lambda$ ($\mu$m) |
+| --- | ---: | ---: |
+| $S(1)$ | 49 | 17.0346 |
+| $S(2)$ | 74 | 12.2786 |
+| $S(3)$ | 97 | 9.6649 |
+| $S(4)$ | 120 | 8.0251 |
+| $S(5)$ | 140 | 6.9095 |
+| $S(6)$ | 164 | 6.1086 |
+| $S(7)$ | 187 | 5.5112 |
+| $S(8)$ | 209 | 5.0531 |
+| $S(9)$ | 234 | 4.6947 |
+
+### Contour inputs
+
+The `--contour` option in `linert_flux.py` additionally reads
+
+```
+<dir>/radmc_input/x1f.npy      # radial face grid in AU
+<dir>/radmc_input/x2f.npy      # polar face grid in radians
+<dir>/radmc_input/H2<step>.npy # H2 density grid, first phi slice used
+```
+
+These files are produced by `scripts/radmc_genchem.py`.
+
+## Repository Layout
+
+```
+linert/
+├── linert/
+│   ├── __init__.py
+│   ├── contour_analyzer.py
+│   ├── edgeoncolumn.py
+│   ├── emission_lte.py
+│   ├── filldata.py
+│   ├── grid.py
+│   ├── my_athena_read.py
+│   ├── nonideal.py
+│   └── data/
+│       ├── linelist_h2.inp
+│       └── h2linenumber.txt
+├── scripts/
+│   ├── render_line.py
+│   ├── linert_flux.py
+│   ├── calc_h2_tex.py
+│   ├── getdiskprofvphi.py
+│   ├── pygetgassig.py
+│   └── radmc_genchem.py
+├── docs/
+│   └── apj_methods.tex
+├── pyproject.toml
+├── requirements.txt
+└── README.md
+```
+
+## Components
+
+| File | Purpose |
+| --- | --- |
+| `linert/edgeoncolumn.py` | Observer-oriented line-of-sight sampling, RADMC-3D viewing rotations, geometric ray grid. |
+| `linert/emission_lte.py` | RADMC-3D line-list parser, partition-function interpolation, LTE absorption coefficient, 1D and 2D ray tracing. |
+| `linert/grid.py` | Minimal spherical-grid helpers (`find_left_njit`, coordinate rotations, cylindrical integrals). |
+| `linert/contour_analyzer.py` | Shapely-based contour, emitting-area, and enclosed-mass calculations. |
+| `linert/my_athena_read.py` | HDF5 reader for Athena++ `.athdf` snapshots. |
+| `linert/filldata.py` | N-dimensional interpolation helper for invalid cells. |
+| `linert/nonideal.py` | Ohmic, Hall, and ambipolar diffusivities from simulation chemistry. |
+| `scripts/render_line.py` | Single-line channel maps and moment-0 images. |
+| `scripts/linert_flux.py` | Multi-line fluxes, areas, masses, and 3×3 figures. |
+| `scripts/calc_h2_tex.py` | Temperature needed to populate a line's upper level. |
+| `scripts/getdiskprofvphi.py` | Analytic disk structure and rotation-curve checks. |
+| `scripts/pygetgassig.py` | Surface-density extraction and fitting. |
+| `scripts/radmc_genchem.py` | Export snapshots and chemistry to `radmc_input/`. |
+
+## Outputs
+
+| Output | Produced by | Description |
+| --- | --- | --- |
+| `M0H2_<step>.npy` | `render_line.py --save_npy` | Moment-0 map in erg s$^{-1}$ cm$^{-2}$ arcsec$^{-2}$. |
+| `M0H2s1_<step>.npy` … | `linert_flux.py --save_npy` | Per-line moment-0 maps. |
+| `h2_flux_s1_s9.npy` | `linert_flux.py` | Integrated fluxes in erg s$^{-1}$ cm$^{-2}$. |
+| `h2_contours.npy` | `linert_flux.py --contour` | Contour vertices keyed by line name. |
+| `momentspec_3x3_grid.png` | `linert_flux.py --plot --saveplot` | 3×3 multi-line moment-0 figure. |
+
+The printed table reports fluxes in erg s$^{-1}$ cm$^{-2}$ and Jy km s$^{-1}$,
+projected emitting areas in arcsec$^2$ and sr, enclosed mass, and mean column
+density $N_{\rm H_2}=2M_{\rm contour}/A_{\rm contour}$.
+
+## Physical Assumptions and Limitations
+
+- **LTE level populations.** Non-LTE effects, radiative pumping, and
+  fluorescence are not included. The method is best suited to warm, dense gas
+  where collisions dominate.
+- **No dust continuum or scattering.** The calculation is pure line emission
+  with a zero background; dust attenuation and dust emission are neglected.
+- **No line overlap.** Each transition is rendered independently.
+- **Thermal and bulk Doppler broadening only.** No microturbulence, pressure
+  broadening, or instrumental response is added.
+- **Constant H$_2$ mass.** The molecular mass is fixed at
+  $2.01588\,m_{\rm H}$.
+- **Geometry.** The sampler assumes a spherical simulation grid, axisymmetry
+  when $n_\phi=1$, and optional mirror symmetry for half-disk domains.
+- **Contour mass.** The enclosed mass uses the radial–polar H$_2$ density grid
+  with spherical volume elements and a full $2\pi$ azimuth, so it is
+  appropriate for axisymmetric models.
+
+## Performance
+
+The line-of-sight sampling and RT are the dominant costs. Memory scales as
+
+$$
+\mathcal{O}(N_z\,N_{\rm pix}^2),
+$$
+
+about 1.7 GB per 3D cube at $N_z=N_{\rm pix}=600$ (float64). For exploratory
+runs, reduce `Nz`, `npix`, or `nlam`, or use `--test` in `linert_flux.py` to
+render only $S(1)$. The Numba `prange` parallelization uses all available
+cores.
+
+## Methods Text
+
+`docs/apj_methods.tex` contains an ApJ/AASTeX-ready Methods subsection
+describing the LTE opacity, Doppler profile, formal solution, moment-0 maps,
+fluxes, and emitting-area calculations.
+
+## Citation
+
+If `linert` contributes to a publication, please describe the method (LTE line
+radiative transfer with Doppler-shifted Gaussian profiles and a formal
+solution along ray-traced lines of sight) and cite the relevant Athena++,
+RADMC-3D line-list, and H$_2$ transition-data sources used in your study.
+
+## License
+
+No license has been specified yet. Contact the author before redistributing or
+reusing the code outside this repository.

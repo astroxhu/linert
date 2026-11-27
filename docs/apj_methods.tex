@@ -1,0 +1,60 @@
+% ApJ-style Methods excerpt for linert
+% Requires amsmath (included by AASTeX). Adjust labels to match your manuscript.
+
+\subsection{Synthetic Line Emission}
+\label{sec:line_rt}
+
+We post-process the three-dimensional simulation snapshots with an LTE line radiative-transfer pipeline. For each snapshot we read the gas temperature $T$, the molecular hydrogen number density $n_{\rm H_2}$, and the three velocity components from the Athena++ HDF5 outputs. The calculation is performed on an observer-oriented Cartesian image grid of $N_{\rm pix}\times N_{\rm pix}$ pixels spanning $1000\times1000$~AU. Each pixel is sampled along the line of sight with $N_z$ cells distributed on a geometrically refined grid whose spacing increases away from the midplane, which resolves the dense disk interior while retaining a long path through the tenuous envelope. The image coordinates are related to the simulation coordinates through the RADMC-3D viewing convention: the inclination $i$ tilts the disk with respect to the line of sight ($i=0^\circ$ face-on and $i=90^\circ$ edge-on), the azimuth $\phi$ rotates the observer about the disk axis, and the position angle rotates the image plane. For axisymmetric snapshots the single azimuthal slice is replicated by symmetry; for half-disk domains the off-midplane hemisphere is mirrored. At every ray cell the local radius, polar angle, and azimuth are converted to the simulation grid indices, and the temperature, density, velocity, and path length are recorded. The projection of the local velocity onto the line of sight, $v_{\rm LOS}$, provides the macroscopic Doppler shift used below.
+
+Level populations are assumed to be in LTE, so that the fraction of molecules in the lower level of a transition is
+\begin{equation}
+\frac{n_l}{n_{\rm tot}} = \frac{g_l}{Q(T)}\exp\left(-\frac{E_l}{k_{\rm B}T}\right),
+\label{eq:lte_pop}
+\end{equation}
+where $g_l$ and $E_l$ are the statistical weight and energy of the lower level, and $Q(T)$ is the molecular partition function interpolated from a RADMC-3D format line list. For a transition with rest frequency $\nu_0$ and Einstein coefficient $A_{ul}$, the integrated absorption coefficient is
+\begin{equation}
+\alpha_{\rm int} =
+\frac{c^2}{8\pi\nu_0^2}\,
+A_{ul}\,
+\frac{g_u}{Q(T)}\,
+n_{\rm H_2}\,
+\exp\left(-\frac{E_l}{k_{\rm B}T}\right)
+\left[1-\exp\left(-\frac{h\nu_0}{k_{\rm B}T}\right)\right],
+\label{eq:alpha}
+\end{equation}
+which includes the correction for stimulated emission. The line profile is a Gaussian broadened by thermal motion and shifted by the macroscopic velocity,
+\begin{equation}
+\phi(\nu)=\frac{1}{\sqrt{\pi}\Delta\nu_D}
+\exp\left[-\frac{(\nu-\nu_c)^2}{\Delta\nu_D^2}\right],
+\qquad
+\Delta\nu_D=\frac{\nu_0}{c}\sqrt{\frac{2k_{\rm B}T}{m_{\rm H_2}}},
+\qquad
+\nu_c=\nu_0\left(1-\frac{v_{\rm LOS}}{c}\right),
+\label{eq:profile}
+\end{equation}
+with $m_{\rm H_2}=2.01588\,m_{\rm H}$. We adopt a spectral grid of $n_\lambda=21$ channels spanning $\pm10$~km~s$^{-1}$ about the rest frequency, which samples the thermal width of the warm H$_2$ lines and the range of bulk motions in the disk.
+
+The emergent intensity is obtained by integrating the formal solution of radiative transfer from the far side of the domain toward the observer. For ray cell $k$ with path length $\Delta s_k$, the optical depth increment is
+\begin{equation}
+\Delta\tau_k = \alpha_{{\rm int},k}\,\phi_k(\nu)\,\Delta s_k,
+\label{eq:dtau}
+\end{equation}
+and the intensity is advanced according to
+\begin{equation}
+I_\nu^{k+1}=I_\nu^{k}e^{-\Delta\tau_k}
++B_\nu(T_k)\left(1-e^{-\Delta\tau_k}\right),
+\label{eq:rte}
+\end{equation}
+where $B_\nu(T)$ is the Planck function evaluated at the local gas temperature. The background intensity is set to zero, appropriate for the dust-free line-emission calculation considered here. Because the absorption coefficient is recomputed cell by cell, the transfer includes self-absorption and remains valid in optically thick regions; it does not, however, include scattering, dust continuum emission or attenuation, line overlap, or non-LTE excitation.
+
+The resulting data cube $I_\nu(x,y,v)$ is integrated over frequency to produce a moment-0 map,
+\begin{equation}
+W(x,y)=\int I_\nu(x,y)\,d\nu,
+\label{eq:moment0}
+\end{equation}
+which is expressed in erg~s$^{-1}$~cm$^{-2}$~arcsec$^{-2}$ and, for a source at distance $d$, converted from steradian to arcsecond units using $\Omega_{\rm sr}=1/(206265)^2$~sr~arcsec$^{-2}$. The integrated line flux follows from summing the moment-0 map over pixels,
+\begin{equation}
+F=\sum_{\rm pix} W(x,y)\,\Omega_{\rm pix},
+\label{eq:flux}
+\end{equation}
+with $\Omega_{\rm pix}$ the solid angle of a pixel; fluxes are also reported in Jy~km~s$^{-1}$. We apply the pipeline to the H$_2$ rovibrational $S(1)$ through $S(9)$ transitions at 17.03, 12.28, 9.66, 8.03, 6.91, 6.11, 5.51, 5.05, and 4.69~$\mu$m. To characterize the spatial extent of the emission, we contour each moment-0 map at one-tenth of its peak value, compute the projected emitting area $A_{\rm contour}$ from the contour geometry, and integrate the H$_2$ density within the contour over spherical volume elements to obtain the enclosed gas mass $M_{\rm contour}$. The corresponding mean column density is estimated as $N_{\rm H_2}=2M_{\rm contour}/A_{\rm contour}$, where the factor of two accounts for the two sides of the disk.
