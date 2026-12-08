@@ -16,35 +16,31 @@ Input (RADMC-3D format):
   stars.inp, wavelength_micron.inp
 Output:
   dust_temperature.dat (RADMC-3D format), optionally .npy
+
+The transport kernels live in this module; grid/field readers come from
+:mod:`mc.radmc_io` and the shared helpers from :mod:`mc.rt_common`.
 """
 
 import argparse
 import math
 import os
+import sys
 import time
 
 import numpy as np
 from numba import get_num_threads, njit, prange, set_num_threads
 
-from scatter_camera import (
-    AU, C, planck_bnu, _distance_to_boundary, _index, _rand,
+if __package__ in (None, ""):  # "python mc/mctherm.py" as well as "-m"
+    sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    __package__ = "mc"
+
+from .mc_geom import _distance_to_boundary, _index, _rand  # noqa: E402
+from .radmc_io import (  # noqa: E402
     read_radmc_dustopac, read_radmc_field, read_radmc_grid, read_radmc_stars,
 )
+from .rt_common import AU, C, _sample_cdf, planck_bnu  # noqa: E402
 
 TWOPI = 2.0 * math.pi
-
-
-@njit(inline="always", cache=True)
-def _sample_cdf(cdf, u):
-    lo = 0
-    hi = cdf.shape[0] - 1
-    while lo < hi:
-        mid = (lo + hi) // 2
-        if cdf[mid] < u:
-            lo = mid + 1
-        else:
-            hi = mid
-    return lo
 
 
 def _invert_energy_vec(e, temp_grid, ener_grid):

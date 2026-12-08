@@ -22,8 +22,12 @@ dependencies = [
 [project.optional-dependencies]
 nonideal = ["molmass>=2022.10"]
 
+[project.scripts]
+mctherm = "mc.mctherm:main"
+scatter-camera = "mc.scatter_camera:main"
+
 [tool.setuptools]
-packages = ["linert"]
+packages = ["linert", "mc"]
 
 [tool.setuptools.package-data]
 linert = ["data/*"]

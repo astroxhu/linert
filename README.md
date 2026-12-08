@@ -200,9 +200,14 @@ linert/
 │   ├── getdiskprofvphi.py
 │   ├── pygetgassig.py
 │   └── radmc_genchem.py
-├── mc/
-│   ├── mctherm.py          # dust temperature Monte Carlo
-│   ├── scatter_camera.py   # scattering source function + camera image
+├── mc/                     # Monte-Carlo dust tools (installable sub-package)
+│   ├── __init__.py
+│   ├── rt_common.py        # constants, opacity, Planck/stellar spectra, dust helpers
+│   ├── radmc_io.py         # RADMC-3D file readers, observer basis
+│   ├── mc_geom.py          # Numba geometry kernels and RNG
+│   ├── camera_rt.py        # source-function Monte Carlo + camera ray tracer
+│   ├── mctherm.py          # CLI: dust temperature
+│   ├── scatter_camera.py   # CLI: dust continuum image
 │   └── dustkappa.dat       # default opacity table for the snapshot mode
 ├── docs/
 │   └── apj_methods.tex
@@ -222,6 +227,19 @@ interactive image display of `scatter_camera.py`; the local `pypackage`
 `stars.inp`, `wavelength_micron.inp`, plus `radmc3d.inp`; a regular spherical
 grid and a single dust species are required) and do **not** need RADMC-3D
 itself to be installed.
+
+The tools are an installable sub-package: every command below works as
+`python mc/mctherm.py ...` or `python -m mc.mctherm ...`, and `pip install -e .`
+also installs the `mctherm` and `scatter-camera` console scripts.
+
+| Module | Role |
+| --- | --- |
+| `mc/rt_common.py` | Constants, `read_dust_opacity`, `planck_bnu`, `stellar_lnu_blackbody`, `gas_temperature`, `make_dust_density`, `dust_mass`. |
+| `mc/radmc_io.py` | `read_radmc_grid/field/dustopac/stars/scattering_mode`, `star_lnu`, `observer_basis`. |
+| `mc/mc_geom.py` | Numba RNG, spherical-grid lookup and boundary-distance kernels. |
+| `mc/camera_rt.py` | Scattering/thermal source-function Monte Carlo and the camera ray tracer. |
+| `mc/mctherm.py` | Command line driver for the dust temperature. |
+| `mc/scatter_camera.py` | Command line driver for the dust continuum image. |
 
 ### `mc/mctherm.py` — dust temperature
 
