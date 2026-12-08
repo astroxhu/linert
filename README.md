@@ -99,7 +99,7 @@ Requirements: Python 3.8+, `numpy`, `scipy`, `matplotlib`, `h5py`, `numba`,
 ### Single-line channel maps or moment 0
 
 ```bash
-python scripts/render_line.py <dir> <sim>.out1 <step> \
+python scripts/render_line.py <dir> <sim> <step> \
     --target_id 49 \
     --moment0 \
     --save_npy \
@@ -107,15 +107,14 @@ python scripts/render_line.py <dir> <sim>.out1 <step> \
     --log_scale
 ```
 
-The `name` argument must include the `.out1` suffix so that the code can find
-the matching `.out2` chemistry snapshot. Without `--moment0`, an interactive
-channel-map viewer opens with a slider over 21 spectral channels spanning
-$\pm10$ km s$^{-1}$.
+`<sim>` is the snapshot prefix **without** the `.out1` suffix (`tq` for
+`tq.out1.00100.athdf`). Without `--moment0`, an interactive channel-map viewer
+opens with a slider over 21 spectral channels spanning $\pm10$ km s$^{-1}$.
 
 ### H$_2$ fluxes, emitting areas, and masses
 
 ```bash
-python scripts/linert_flux.py <dir> <sim>.out1 <step> \
+python scripts/linert_flux.py <dir> <sim> <step> \
     --incl 90 \
     --dist_pc 100 \
     --contour \
@@ -132,22 +131,49 @@ The `--contour` option requires the `radmc_input/` arrays written by
 python scripts/radmc_genchem.py <dir> <sim> <step> <level>
 ```
 
-Here `<sim>` is the snapshot prefix **without** the `.out1` suffix.
-
 ### Auxiliary utilities
 
 ```bash
 python scripts/calc_h2_tex.py --fraction 0.1
 python scripts/getdiskprofvphi.py
-python scripts/pygetgassig.py <dir> <sim>.out1 <step> rho
+python scripts/pygetgassig.py <dir> <sim> <step> rho
 ```
 
 ## Input Data
 
-For a simulation named `<sim>` at step `<step>` inside directory `<dir>`:
+All scripts are called as `... <dir> <sim> <step>`, where `<sim>` is the
+snapshot prefix **without** the `.out1` suffix (`tq` for
+`tq.out1.00100.athdf`).
+
+Which files are read, and which HDF5 dataset carries each quantity, is not
+hard-coded in the scripts: it is described by
+[`linert/athena_outputs.py`](linert/athena_outputs.py), which maps logical
+names (`h2`, `temperature`, `density`, `velocity1..3`, `x1`, `x2`, `x3`,
+`bfield1..3`, ...) onto file templates and dataset names:
+
+```python
+PRODUCTS = {
+    "hydro":     {"file": "{sim}.out1.{step}.athdf",
+                  "variables": {"x1": "x1f", ..., "density": "rho",
+                                "velocity1": "vel1", ...}},
+    "chemistry": {"file": "{sim}.out2.{step}.athdf",
+                  "variables": {"temperature": "T", "h2": "H2"}},
+    "mhd":       {"file": "{sim}.out1.{step}.athdf",
+                  "variables": {"bfield1": "Bcc1", ...}},
+    "radiation": {"file": "{sim}.out4.{step}.athdf", "variables": {}},
+}
+```
+
+`{sim}` and `{step}` are substituted from the command line, so a different
+Athena++ output naming scheme is a one-line edit. The file rarely needs to
+change; when it does, either edit it or pass `--config my_outputs.py` (a module
+with the same `PRODUCTS` dictionary). `linert/snapshot.py` does the actual
+reading and caching.
+
+The default convention is:
 
 - `<dir>/<sim>.out1.<step>.athdf` — hydrodynamics: `x1f`, `x2f`, `x3f`,
-  `vel1`, `vel2`, `vel3`
+  `rho`, `vel1`, `vel2`, `vel3` (and `Bcc1..3` for the magnetized runs)
 - `<dir>/<sim>.out2.<step>.athdf` — chemistry and temperature: `H2`, `T`
 
 The bundled line list is `linert/data/linelist_h2.inp`. The H$_2$
@@ -188,6 +214,8 @@ linert/
 │   ├── emission_lte.py
 │   ├── filldata.py
 │   ├── grid.py
+│   ├── athena_outputs.py   # file/dataset names of the Athena++ outputs
+│   ├── snapshot.py         # lazy Snapshot reader driven by athena_outputs
 │   ├── my_athena_read.py
 │   ├── nonideal.py
 │   └── data/
@@ -285,7 +313,7 @@ python mc/scatter_camera.py --radmc-dir path/to/model --wavelength 1.6 \
     --threads 8 --output camera_1p6.npy
 
 # from an Athena++ snapshot (needs pypackage)
-python mc/scatter_camera.py <dir> <sim>.out1 <step> --wavelength 1.6 \
+python mc/scatter_camera.py <dir> <sim> <step> --wavelength 1.6 \
     --dust-to-gas 0.01 --incl 60 --npix 300 --halfwidth 500 \
     --output scattered.npy
 ```
@@ -316,6 +344,8 @@ python mc/scatter_camera.py <dir> <sim>.out1 <step> --wavelength 1.6 \
 | `linert/contour_analyzer.py` | Shapely-based contour, emitting-area, and enclosed-mass calculations. |
 | `linert/my_athena_read.py` | HDF5 reader for Athena++ `.athdf` snapshots. |
 | `linert/filldata.py` | N-dimensional interpolation helper for invalid cells. |
+| `linert/athena_outputs.py` | Declarative mapping of logical names to Athena++ output files and datasets. |
+| `linert/snapshot.py` | Lazy, cached `Snapshot` reader built on `athena_outputs`. |
 | `linert/nonideal.py` | Ohmic, Hall, and ambipolar diffusivities from simulation chemistry. |
 | `scripts/render_line.py` | Single-line channel maps and moment-0 images. |
 | `scripts/linert_flux.py` | Multi-line fluxes, areas, masses, and 3×3 figures. |

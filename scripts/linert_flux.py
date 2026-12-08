@@ -12,8 +12,12 @@ Example
 -------
 ::
 
-    python scripts/linert_flux.py <dir> <sim>.out1 <step> \
+    python scripts/linert_flux.py <dir> <sim> <step> \
         --incl 90 --dist_pc 100 --contour --save_npy --plot --saveplot
+
+``<sim>`` is the snapshot prefix without the ``.out1`` suffix (``tq`` for
+``tq.out1.00100.athdf``); the file/dataset names are defined by
+:mod:`linert.athena_outputs` and can be overridden with ``--config``.
 
 The ``--contour`` option requires the ``radmc_input`` arrays written by
 ``scripts/radmc_genchem.py``.
@@ -38,7 +42,7 @@ from linert import DATA_DIR
 from linert.contour_analyzer import ContourAnalyzer
 from linert.edgeoncolumn import sph_los_scalar, sph_los_vector
 from linert.emission_lte import parse_radmc_linelist, render_2d_image_rt
-from linert import my_athena_read
+from linert.snapshot import Snapshot
 
 # Athena++ code units used by this simulation setup.
 LUNIT = 1.49597871e13  # cm per length unit (1 AU)
@@ -52,8 +56,15 @@ def parse_args():
                     "for H2 S lines."
     )
     parser.add_argument("dir", type=str, help="Directory containing the snapshot.")
-    parser.add_argument("name", type=str, help="Snapshot prefix, including '.out1'.")
+    parser.add_argument("name", type=str,
+                        help="Snapshot prefix, without '.out1' (e.g. 'tq').")
     parser.add_argument("step", type=str, help="Snapshot step number.")
+    parser.add_argument(
+        "--config",
+        type=str,
+        default=None,
+        help="Athena++ output description (default: linert/athena_outputs.py).",
+    )
     parser.add_argument(
         "--incl",
         type=float,
@@ -123,22 +134,16 @@ def parse_args():
     return parser.parse_args()
 
 
-def load_snapshot(directory, name, step):
-    """Read the hydrodynamic and chemistry snapshots."""
-    hydro_file = f"{directory}/{name}.{step}.athdf"
-    data1 = my_athena_read.readhdf5(hydro_file)
-
-    out2_name = name[:-4] + "out2"
-    chemistry_file = f"{directory}/{out2_name}.{step}.athdf"
-    data2 = my_athena_read.readhdf5(chemistry_file)
-    return data1, data2
+def load_snapshot(directory, name, step, config=None):
+    """Open the hydro and chemistry products of one snapshot."""
+    return Snapshot(directory, name, step, config=config)
 
 
-def build_cubes(data1, data2, x1f, x2f, x3f,
-                nz, zfac, npix, incl, phi, posang, halfwidth):
+def build_cubes(snap, nz, zfac, npix, incl, phi, posang, halfwidth):
     """Build density, temperature, and line-of-sight velocity cubes."""
+    x1f, x2f, x3f = snap.grid()
     _, gas3d, zgridf, xpix, ypix = sph_los_scalar(
-        data2["H2"].astype(np.float32),
+        snap.h2.astype(np.float32),
         x1f.astype(np.float32),
         x2f.astype(np.float32),
         x3f.astype(np.float32),
@@ -152,7 +157,7 @@ def build_cubes(data1, data2, x1f, x2f, x3f,
     )
 
     _, t3d, _, _, _ = sph_los_scalar(
-        data2["T"].astype(np.float32),
+        snap.temperature.astype(np.float32),
         x1f.astype(np.float32),
         x2f.astype(np.float32),
         x3f.astype(np.float32),
@@ -165,9 +170,10 @@ def build_cubes(data1, data2, x1f, x2f, x3f,
         halfwidth=halfwidth,
     )
 
-    vr_cgs = data1["vel1"].astype(np.float32) * LUNIT / TUNIT
-    vtheta_cgs = data1["vel2"].astype(np.float32) * LUNIT / TUNIT
-    vphi_cgs = data1["vel3"].astype(np.float32) * LUNIT / TUNIT
+    v1, v2, v3 = snap.velocity()
+    vr_cgs = v1.astype(np.float32) * LUNIT / TUNIT
+    vtheta_cgs = v2.astype(np.float32) * LUNIT / TUNIT
+    vphi_cgs = v3.astype(np.float32) * LUNIT / TUNIT
 
     v3d = sph_los_vector(
         [vr_cgs, vtheta_cgs, vphi_cgs],
@@ -216,11 +222,7 @@ def main():
     pc_au = 206264.80624538    # au per pc
     distance_pc = args.dist_pc
 
-    data1, data2 = load_snapshot(args.dir, args.name, args.step)
-
-    x1f = data1["x1f"][:]
-    x2f = data1["x2f"][:]
-    x3f = data1["x3f"][:]
+    snap = load_snapshot(args.dir, args.name, args.step, args.config)
 
     # Image and ray parameters.  ``halfwidth`` is in code length units (AU).
     nz = 600
@@ -234,8 +236,7 @@ def main():
     widthkms = 10.0
 
     gas3d, t3d, v3d, zgridf, _, _ = build_cubes(
-        data1, data2, x1f, x2f, x3f,
-        nz, zfac, npix, incl, phi, posang, halfwidth,
+        snap, nz, zfac, npix, incl, phi, posang, halfwidth,
     )
 
     # Pixel area in arcsec^2 and the steradian-per-arcsec^2 conversion.

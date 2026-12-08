@@ -21,15 +21,22 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.optimize import curve_fit
 
-from linert import my_athena_read
+from linert.snapshot import Snapshot
 from linert.grid import thetaintegR
 
 parser = argparse.ArgumentParser(
     description="Extract and fit a simulation surface-density profile."
 )
 parser.add_argument("dir", type=str, help="Directory containing the snapshot.")
-parser.add_argument("name", type=str, help="Snapshot prefix, including '.out1'.")
+parser.add_argument("name", type=str,
+                    help="Snapshot prefix, without '.out1' (e.g. 'tq').")
 parser.add_argument("step", type=str, help="Snapshot step number.")
+parser.add_argument(
+    "--config",
+    type=str,
+    default=None,
+    help="Athena++ output description (default: linert/athena_outputs.py).",
+)
 parser.add_argument("var", type=str, help="Variable to integrate, e.g. 'rho'.")
 parser.add_argument(
     "--show",
@@ -72,19 +79,14 @@ def rho_f(R,rho0=2.09e10*M_P,Rc=80,p=-2.21,n=1):
 def sig_f(R,sigmac=1.,Rc=80.,gam=1.):
   return sigmac*(R/Rc)**(-gam)*np.exp(-(R/Rc)**(2-gam))
 
-namehdf5 = f"{directory}/{name}.{step}.athdf"
-namehdf50 = f"{loaddir}/{name}.{step}.athdf" if loaddir else None
-
-data0 = my_athena_read.readhdf5(namehdf5)
-data1=data0
+snap = Snapshot(directory, name, step, config=args.config)
+data1 = snap.data("hydro")
 if loaddir:
-  data00 = my_athena_read.readhdf5(namehdf50)
-  data10=data00
+  data10 = Snapshot(loaddir, name, step, config=args.config).data("hydro")
 
-x1f = data1['x1f'][:]
-x2f = data1['x2f'][:]
+# Native float64: the njit helpers do not accept big-endian HDF5 arrays.
+x1f, x2f, x3f = (np.asarray(a, dtype=np.float64) for a in snap.grid())
 print('x2f-pi/2',x2f-np.pi/2)
-x3f = data1['x3f'][:]
 x1c = np.sqrt(x1f[:-1]*x1f[1:])
 x2c = 0.5*(x2f[:-1]+x2f[1:])
 x3c = 0.5*(x3f[:-1]+x3f[1:])
@@ -113,10 +115,12 @@ wb1=np.pi/2.-2
 wb2=np.pi/2.
 
 #sigma = thetaintegR(np.mean(data1['rho'],axis=0),x1c,x1f,x2c,x2f,wb1,wb2)
-ncol = thetaintegR(np.mean(data1[var],axis=0),x1c,x1f,x2c,x2f,wb1,wb2)
+ncol = thetaintegR(np.mean(np.asarray(data1[var], dtype=np.float64),axis=0),
+                   x1c,x1f,x2c,x2f,wb1,wb2)
 sigma=2*ncol #half disk
 if loaddir:
-  sigma0 = thetaintegR(np.mean(data10['rho'],axis=0),x1c,x1f,x2c,x2f,wb1,wb2)
+  sigma0 = thetaintegR(np.mean(np.asarray(data10['rho'], dtype=np.float64),axis=0),
+                       x1c,x1f,x2c,x2f,wb1,wb2)
   sigma0*=2 #half disk
 
 

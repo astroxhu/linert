@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """Render a synthetic line image from an Athena++ snapshot.
 
-The script reads the hydrodynamic state from ``<name>.<step>.athdf`` and the
-chemistry/temperature fields from the matching ``out2`` snapshot, projects the
-gas onto an observer-oriented line-of-sight grid, and solves the LTE radiative
-transfer equation for one transition.  The output is either an interactive
-channel map or a velocity-integrated (moment-0) image.
+The script reads the hydrodynamic state from ``out1`` and the
+chemistry/temperature fields from ``out2``, projects the gas onto an
+observer-oriented line-of-sight grid, and solves the LTE radiative transfer
+equation for one transition.  The output is either an interactive channel map
+or a velocity-integrated (moment-0) image.
 
 Example
 -------
 ::
 
-    python scripts/render_line.py <dir> <sim>.out1 <step> \
+    python scripts/render_line.py <dir> <sim> <step> \
         --target_id 49 --moment0 --save_npy --incl 45 --log_scale
 
-The ``name`` argument must include the ``.out1`` suffix so that the matching
-``.out2`` file can be derived automatically.
+``<sim>`` is the snapshot prefix without the ``.out1`` suffix (``tq`` for
+``tq.out1.00100.athdf``).  Which file and which datasets are read is defined
+by :mod:`linert.athena_outputs` and can be overridden with ``--config``.
 """
 
 import argparse
@@ -29,7 +30,7 @@ from matplotlib.widgets import Slider
 from linert import DATA_DIR
 from linert.edgeoncolumn import sph_los_scalar, sph_los_vector
 from linert.emission_lte import parse_radmc_linelist, render_2d_image_rt
-from linert import my_athena_read
+from linert.snapshot import Snapshot
 
 # Athena++ code units used by this simulation setup.
 LUNIT = 1.49597871e13  # cm per length unit (1 AU)
@@ -42,8 +43,15 @@ def parse_args():
         description="Radiative-transfer image generator for line emission."
     )
     parser.add_argument("dir", type=str, help="Directory containing the snapshot.")
-    parser.add_argument("name", type=str, help="Snapshot prefix, including '.out1'.")
+    parser.add_argument("name", type=str,
+                        help="Snapshot prefix, without '.out1' (e.g. 'tq').")
     parser.add_argument("step", type=str, help="Snapshot step number.")
+    parser.add_argument(
+        "--config",
+        type=str,
+        default=None,
+        help="Athena++ output description (default: linert/athena_outputs.py).",
+    )
     parser.add_argument(
         "--moment0",
         action="store_true",
@@ -80,24 +88,12 @@ def parse_args():
     return parser.parse_args()
 
 
-def load_snapshot(directory, name, step):
-    """Read the hydro and chemistry snapshots.
-
-    ``data1`` (out1) supplies the velocity field, while ``data2`` (out2)
-    supplies the H2 abundance and gas temperature.
-    """
-    hydro_file = f"{directory}/{name}.{step}.athdf"
-    data1 = my_athena_read.readhdf5(hydro_file)
-
-    # Replace the trailing 'out1' with 'out2' to locate the chemistry file.
-    out2_name = name[:-4] + "out2"
-    chemistry_file = f"{directory}/{out2_name}.{step}.athdf"
-    data2 = my_athena_read.readhdf5(chemistry_file)
-    return data1, data2
+def load_snapshot(directory, name, step, config=None):
+    """Open the hydro and chemistry products of one snapshot."""
+    return Snapshot(directory, name, step, config=config)
 
 
-def build_line_of_sight_cubes(data1, data2, x1f, x2f, x3f,
-                              nz, zfac, npix, incl, phi, posang,
+def build_line_of_sight_cubes(snap, nz, zfac, npix, incl, phi, posang,
                               halfwidth):
     """Project density, temperature, and velocity onto the observer grid.
 
@@ -114,8 +110,10 @@ def build_line_of_sight_cubes(data1, data2, x1f, x2f, x3f,
     xpix, ypix : ndarray
         Image-plane coordinates in code length units.
     """
+    x1f, x2f, x3f = snap.grid()
+
     gas2d, gas3d, zgridf, xpix, ypix = sph_los_scalar(
-        data2["H2"].astype(np.float32),
+        snap.h2.astype(np.float32),
         x1f.astype(np.float32),
         x2f.astype(np.float32),
         x3f.astype(np.float32),
@@ -130,7 +128,7 @@ def build_line_of_sight_cubes(data1, data2, x1f, x2f, x3f,
 
     # The temperature uses the same ray geometry as the density.
     t2d, t3d, _, _, _ = sph_los_scalar(
-        data2["T"].astype(np.float32),
+        snap.temperature.astype(np.float32),
         x1f.astype(np.float32),
         x2f.astype(np.float32),
         x3f.astype(np.float32),
@@ -144,9 +142,10 @@ def build_line_of_sight_cubes(data1, data2, x1f, x2f, x3f,
     )
 
     # Convert the three Athena++ velocity components to cm/s.
-    vr_cgs = data1["vel1"].astype(np.float32) * LUNIT / TUNIT
-    vtheta_cgs = data1["vel2"].astype(np.float32) * LUNIT / TUNIT
-    vphi_cgs = data1["vel3"].astype(np.float32) * LUNIT / TUNIT
+    v1, v2, v3 = snap.velocity()
+    vr_cgs = v1.astype(np.float32) * LUNIT / TUNIT
+    vtheta_cgs = v2.astype(np.float32) * LUNIT / TUNIT
+    vphi_cgs = v3.astype(np.float32) * LUNIT / TUNIT
 
     v3d = sph_los_vector(
         [vr_cgs, vtheta_cgs, vphi_cgs],
@@ -204,11 +203,7 @@ def moment0_map(image_cube, lines, target_id, velocity_grid):
 def main():
     args = parse_args()
 
-    data1, data2 = load_snapshot(args.dir, args.name, args.step)
-
-    x1f = data1["x1f"][:]
-    x2f = data1["x2f"][:]
-    x3f = data1["x3f"][:]
+    snap = load_snapshot(args.dir, args.name, args.step, args.config)
 
     # Image and ray parameters.  ``halfwidth`` is in code length units (AU).
     nz = 400
@@ -227,8 +222,7 @@ def main():
     start_time = time.time()
 
     gas3d, t3d, v3d, zgridf, xpix, ypix = build_line_of_sight_cubes(
-        data1, data2, x1f, x2f, x3f,
-        nz, zfac, npix, incl, phi, posang, halfwidth,
+        snap, nz, zfac, npix, incl, phi, posang, halfwidth,
     )
 
     velocity_grid, image_cube, _tau_cube = render_2d_image_rt(
