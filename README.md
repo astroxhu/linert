@@ -128,7 +128,7 @@ The `--contour` option requires the `radmc_input/` arrays written by
 `scripts/radmc_genchem.py`:
 
 ```bash
-python scripts/radmc_genchem.py <dir> <sim> <step> <level>
+python scripts/radmc_genchem.py <dir> <sim> <step> <level> [--config ...]
 ```
 
 ### Auxiliary utilities
@@ -169,6 +169,15 @@ Athena++ output naming scheme is a one-line edit. The file rarely needs to
 change; when it does, either edit it or pass `--config my_outputs.py` (a module
 with the same `PRODUCTS` dictionary). `linert/snapshot.py` does the actual
 reading and caching.
+
+The same file also lists the chemical species that `scripts/radmc_genchem.py`
+writes to `radmc_input/`:
+
+```python
+EXPORT_SPECIES = {"H2": "H2", "CO": "CO", "C": "C", "HCO+": "HCO+", "N2H+": "N2H+"}
+```
+
+so exporting another species is one extra row, without touching the script.
 
 The default convention is:
 

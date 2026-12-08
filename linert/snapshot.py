@@ -18,6 +18,7 @@ as ``config=``).
 
 import importlib.util
 import os
+import types
 import warnings
 
 from . import my_athena_read
@@ -39,21 +40,28 @@ def normalise_sim(sim):
     return sim
 
 
-def load_products(config=None):
-    """Return the ``PRODUCTS`` mapping for *config*.
+def load_config(config=None):
+    """Return the configuration object for *config*.
 
     Parameters
     ----------
     config : None, dict or path-like
-        ``None`` uses :data:`linert.athena_outputs.PRODUCTS`; a dictionary is
-        used as is; a path is imported as a Python module (the same file format
-        as ``linert/athena_outputs.py``).
+        ``None`` uses :mod:`linert.athena_outputs`; a dictionary is wrapped in
+        a namespace (its ``PRODUCTS`` key or itself is used as the product
+        table); a path is imported as a Python module with the same layout as
+        ``linert/athena_outputs.py``.
+
+    Returns
+    -------
+    module or SimpleNamespace
+        Object with a ``PRODUCTS`` mapping and, optionally,
+        ``EXPORT_SPECIES``.
     """
     if config is None:
-        from .athena_outputs import PRODUCTS
-        return PRODUCTS
+        from . import athena_outputs
+        return athena_outputs
     if isinstance(config, dict):
-        return config.get("PRODUCTS", config)
+        return types.SimpleNamespace(PRODUCTS=config.get("PRODUCTS", config))
     path = os.path.abspath(os.fspath(config))
     if not os.path.exists(path):
         raise FileNotFoundError(f"athena configuration not found: {path}")
@@ -62,7 +70,7 @@ def load_products(config=None):
     spec.loader.exec_module(module)
     if not hasattr(module, "PRODUCTS"):
         raise AttributeError(f"{path} defines no PRODUCTS dictionary")
-    return module.PRODUCTS
+    return module
 
 
 class Snapshot:
@@ -80,14 +88,15 @@ class Snapshot:
     step : str
         Step number as written in the file name (``"00100"``).
     config : None, dict or str, optional
-        Athena++ output description, see :func:`load_products`.
+        Athena++ output description, see :func:`load_config`.
     """
 
     def __init__(self, directory, sim, step, config=None):
         self.directory = os.fspath(directory)
         self.sim = normalise_sim(sim)
         self.step = str(step)
-        self.products = load_products(config)
+        self.config = load_config(config)
+        self.products = self.config.PRODUCTS
         self._cache = {}
 
     def __repr__(self):
@@ -143,6 +152,10 @@ class Snapshot:
             "logical variable %r is not configured; known names: %s"
             % (role, ", ".join(known) or "(none)"))
 
+    def dataset(self, role, product=None):
+        """HDF5 dataset name for the logical variable *role*."""
+        return self.variable(role, product)[1]
+
     def field(self, role, product=None):
         """Array for the logical variable *role* (``"h2"``, ``"x1"``, ...)."""
         name, dataset = self.variable(role, product)
@@ -156,6 +169,15 @@ class Snapshot:
             ) from None
 
     # -- convenience -----------------------------------------------------
+    def species(self):
+        """Chemical species to export, ``{output basename: dataset}``."""
+        table = dict(getattr(self.config, "EXPORT_SPECIES", {}) or {})
+        if not table:
+            raise KeyError(
+                "the configuration defines no EXPORT_SPECIES table; add one "
+                "to export chemistry with radmc_genchem")
+        return table
+
     def grid(self):
         """Grid face coordinates ``(x1f, x2f, x3f)``."""
         return self.field("x1"), self.field("x2"), self.field("x3")

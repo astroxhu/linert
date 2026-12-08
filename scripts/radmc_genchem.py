@@ -6,6 +6,9 @@ writes the arrays consumed by ``linert.py`` and ``linert_flux.py`` into
 ``<dir>/radmc_input/``.
 
 The ``name`` argument is the snapshot prefix *without* the ``.out1`` suffix.
+Which files and datasets are read, and which chemical species are exported,
+is defined by :mod:`linert.athena_outputs` and can be overridden with
+``--config``.
 """
 
 import argparse
@@ -24,6 +27,7 @@ from matplotlib.colors import LogNorm
 import numpy as np
 
 from linert import my_athena_read
+from linert.snapshot import Snapshot
 
 parser = argparse.ArgumentParser(
     description="Export Athena++ snapshots and chemistry for line RT."
@@ -32,6 +36,12 @@ parser.add_argument("dir", type=str, help="Directory containing the snapshots.")
 parser.add_argument("name", type=str, help="Snapshot prefix without '.out1'.")
 parser.add_argument("step", type=str, help="Snapshot step number.")
 parser.add_argument("level", type=int, help="AMR level to read.")
+parser.add_argument(
+    "--config",
+    type=str,
+    default=None,
+    help="Athena++ output description (default: linert/athena_outputs.py).",
+)
 parser.add_argument(
     "--show",
     action="store_true",
@@ -44,8 +54,9 @@ name = args.name
 step = args.step
 level = args.level
 
-namehdf5 = f"{directory}/{name}.out1.{step}.athdf"
-namehdf5b = f"{directory}/{name}.out2.{step}.athdf"
+snap = Snapshot(directory, name, step, config=args.config)
+namehdf5 = snap.filename("hydro")
+namehdf5b = snap.filename("chemistry")
 
 mag=False
 addrot=False
@@ -89,22 +100,22 @@ data1 = data0
 output_dir = f"{directory}/radmc_input"
 
 if mag:
-  Bcc1=data1['Bcc1']
-  Bcc2=data1['Bcc2']
-  Bcc3=data1['Bcc3']
+  Bcc1=data1[snap.dataset("bfield1")]
+  Bcc2=data1[snap.dataset("bfield2")]
+  Bcc3=data1[snap.dataset("bfield3")]
 
   np.save(output_dir+'/Bcc1'+step+'.npy',Bcc1)
   np.save(output_dir+'/Bcc2'+step+'.npy',Bcc2)
   np.save(output_dir+'/Bcc3'+step+'.npy',Bcc3)
 
-x1f = data1['x1f'][:]*SCALING
-x2f = data1['x2f'][:]
-x3f = data1['x3f'][:]
+x1f = data1[snap.dataset("x1")][:]*SCALING
+x2f = data1[snap.dataset("x2")][:]
+x3f = data1[snap.dataset("x3")][:]
 print("x2f step",x2f[1]-x2f[0])
 print("x3f",x3f)
 x1c = np.sqrt(x1f[1:]*x1f[:-1])
-x2c = 0.5*(data1['x2f'][1:]+data1['x2f'][:-1])
-x3c = 0.5*(data1['x3f'][1:]+data1['x3f'][:-1])
+x2c = 0.5*(x2f[1:]+x2f[:-1])
+x3c = 0.5*(x3f[1:]+x3f[:-1])
 nx1=len(x1c)
 nx2=len(x2c)
 nx3=len(x3c)
@@ -126,13 +137,13 @@ if addrot:
     for j in range(nx2):
       for i in range(nx1):
         R=x1c[i]*np.sin(x2c[j])/SCALING
-        data1['vel3'][k,j,i]+=omega0*R
+        data1[snap.dataset("velocity3")][k,j,i]+=omega0*R
 
 # Ensure the output directory exists.
 if not os.path.exists(output_dir):
     os.makedirs(output_dir)
 
-rho=data1['rho']*RHOUNIT
+rho=data1[snap.dataset("density")]*RHOUNIT
 
 mass_tot=0.
 for i in range(nx1):
@@ -154,13 +165,13 @@ print('mass_tot',mass_tot, " mass in msun", mass_tot/MSUN)
 
 
 
-vel1=data1['vel1']*LUNIT/TUNIT
-vel2=data1['vel2']*LUNIT/TUNIT
-vel3=data1['vel3']*LUNIT/TUNIT
+vel1=data1[snap.dataset("velocity1")]*LUNIT/TUNIT
+vel2=data1[snap.dataset("velocity2")]*LUNIT/TUNIT
+vel3=data1[snap.dataset("velocity3")]*LUNIT/TUNIT
 
-#T=data1['press']/data1['rho']*TempUNIT
+#T=data1['press']/data1[snap.dataset("density")]*TempUNIT
 data2 = my_athena_read.readhdf5refbox(namehdf5b,box,level=level,save=False,subsample=True)
-T=data2['T']
+T=data2[snap.dataset("temperature")]
 np.save(output_dir+'/x1f.npy',x1f)
 np.save(output_dir+'/x2f.npy',x2f)
 np.save(output_dir+'/x3f.npy',x3f)
@@ -169,11 +180,8 @@ np.save(output_dir+'/rho'+step+'.npy',rho)
 np.save(output_dir+'/vel1'+step+'.npy',vel1)
 np.save(output_dir+'/vel2'+step+'.npy',vel2)
 np.save(output_dir+'/vel3'+step+'.npy',vel3)
-np.save(output_dir+'/CO'+step+'.npy',data2['CO'])
-np.save(output_dir+'/C'+step+'.npy',data2['C'])
-np.save(output_dir+'/HCO+'+step+'.npy',data2['HCO+'])
-np.save(output_dir+'/N2H+'+step+'.npy',data2['N2H+'])
-np.save(output_dir+'/H2'+step+'.npy',data2['H2'])
+for out_name, dataset in snap.species().items():
+    np.save(output_dir + '/' + out_name + step + '.npy', data2[dataset])
 
 
 rhomid1d=np.mean(rho[:,idxmid,:],axis=0)

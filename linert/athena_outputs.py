@@ -38,6 +38,10 @@ Logical names
     whatever the radiation module writes (e.g. ``energy``, ``flux1``)
 
 Only the products actually requested by a script are read.
+
+``EXPORT_SPECIES`` lists the chemical species written by
+``scripts/radmc_genchem.py`` as ``{output basename: HDF5 dataset}``; add rows
+there to export more species.
 """
 
 PRODUCTS = {
@@ -78,4 +82,14 @@ PRODUCTS = {
         "file": "{sim}.out4.{step}.athdf",
         "variables": {},
     },
+}
+
+#: Chemical species exported to ``radmc_input/`` by
+#: ``scripts/radmc_genchem.py``: ``{output basename: HDF5 dataset}``.
+EXPORT_SPECIES = {
+    "H2": "H2",
+    "CO": "CO",
+    "C": "C",
+    "HCO+": "HCO+",
+    "N2H+": "N2H+",
 }
