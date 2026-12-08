@@ -200,12 +200,92 @@ linert/
 │   ├── getdiskprofvphi.py
 │   ├── pygetgassig.py
 │   └── radmc_genchem.py
+├── mc/
+│   ├── mctherm.py          # dust temperature Monte Carlo
+│   ├── scatter_camera.py   # scattering source function + camera image
+│   └── dustkappa.dat       # default opacity table for the snapshot mode
 ├── docs/
 │   └── apj_methods.tex
 ├── pyproject.toml
 ├── requirements.txt
 └── README.md
 ```
+
+## Monte-Carlo Dust Tools (`mc/`)
+
+**Dependencies.** Python 3.8+, `numpy` and `numba` (both required — the Monte
+Carlo inner loops are `@njit(parallel=True)`); `matplotlib` only for the
+interactive image display of `scatter_camera.py`; the local `pypackage`
+(`my_athena_read`) only for the optional Athena++ snapshot mode of
+`scatter_camera.py`. Both scripts read an existing RADMC-3D model directory
+(`amr_grid.inp`, `dust_density.inp`, `dustopac.inp`, `dustkappa_*.inp`,
+`stars.inp`, `wavelength_micron.inp`, plus `radmc3d.inp`; a regular spherical
+grid and a single dust species are required) and do **not** need RADMC-3D
+itself to be installed.
+
+### `mc/mctherm.py` — dust temperature
+
+Thermal dust Monte Carlo in the Bjorkman & Wood (2001) / Lucy (1999)
+continuous-absorption scheme: photon packages are emitted by the star, deposit
+energy along every cell segment, are re-emitted isotropically at a frequency
+drawn from the local dust emissivity, and the temperature follows from the
+accumulated energy via the Planck-mean energy–temperature relation. The
+re-emission spectrum uses the current temperature, so the script iterates a few
+times until the temperature converges.
+
+```bash
+python mc/mctherm.py --radmc-dir path/to/model \
+    --nphot 1000000 --niter 12 --threads 8 \
+    --output dust_temperature_mc.dat --save-npy
+```
+
+- Output `dust_temperature_mc.dat` is in RADMC-3D `dust_temperature.dat`
+  format; rename it to `dust_temperature.dat` to feed `radmc3d image` or
+  `radmc3d sed`.
+- `--nphot` is the number of photon packages per iteration; 1e6 on the
+  240×192×1 d10b4 model runs in about one minute on 8 threads.
+- `--niter` / `--tol` control the lambda iteration, `--temp-floor` the
+  lower temperature bound. The run can be repeated cheaply: use `--nphot`
+  with `--niter 1` for a quick look.
+- Verified against `radmc3d mctherm` on the same inputs (`nphot = 1e6`,
+  `tgas_eq_tdust = 0`): cell-by-cell temperature ratio has median 0.996,
+  16–84% range 0.938–1.015, mean |ΔT| ≈ 1 K.
+
+### `mc/scatter_camera.py` — dust scattering image
+
+Two-stage RADMC-3D-style image: a scattering Monte Carlo builds the
+angle-averaged scattering emissivity `j_scat = alpha_sca * J` on the grid
+(continuous absorption, isotropic scattering), then a camera ray tracer
+integrates the formal solution along every pixel line of sight,
+`I <- I exp(-dtau) + (j_scat + j_therm)/alpha_ext * (1 - exp(-dtau))`.
+
+```bash
+# from a RADMC-3D model directory
+python mc/scatter_camera.py --radmc-dir path/to/model --wavelength 1.6 \
+    --incl 0 --posang 0 --npix 300 --halfwidth 550 --nphot 1000000 \
+    --threads 8 --output camera_1p6.npy
+
+# from an Athena++ snapshot (needs pypackage)
+python mc/scatter_camera.py <dir> <sim>.out1 <step> --wavelength 1.6 \
+    --dust-to-gas 0.01 --incl 60 --npix 300 --halfwidth 500 \
+    --output scattered.npy
+```
+
+- Output units are erg s⁻¹ cm⁻² Hz⁻¹ sr⁻¹; add `--mjy` to store MJy sr⁻¹.
+- `--include-thermal` adds `rho * kappa_abs * B_nu(T)` to the source
+  function (needs `dust_temperature.dat` / the `T` field);
+  `--thermal-source` emits thermal photons in the Monte Carlo as well
+  (multiple scattering of the re-emitted radiation).
+- `--include-direct` adds the attenuated central point source. It is off by
+  default, so a RADMC-3D reference image that contains the unresolved star
+  will have a much larger total flux than the camera output.
+- Only isotropic scattering (`scattering_mode = 1`) is implemented; the
+  Henyey–Greenstein `g` of the opacity table is ignored with a warning.
+- `--posang` is not applied by the shared projector (a warning is printed).
+- Known limitation: for very optically thick inner regions the scattering
+  source is under-estimated (1.6 µm: agreement with RADMC-3D is ~10% beyond
+  40 AU but the inner ≲ 40 AU is too faint), so treat the innermost few
+  hundred AU with care.
 
 ## Components
 
@@ -224,6 +304,8 @@ linert/
 | `scripts/getdiskprofvphi.py` | Analytic disk structure and rotation-curve checks. |
 | `scripts/pygetgassig.py` | Surface-density extraction and fitting. |
 | `scripts/radmc_genchem.py` | Export snapshots and chemistry to `radmc_input/`. |
+| `mc/mctherm.py` | Bjorkman–Wood dust-temperature Monte Carlo for RADMC-3D-format models. |
+| `mc/scatter_camera.py` | Scattering source-function Monte Carlo plus camera ray tracer (dust continuum images). |
 
 ## Outputs
 
