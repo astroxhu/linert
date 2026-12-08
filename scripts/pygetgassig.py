@@ -21,6 +21,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.optimize import curve_fit
 
+from linert import my_athena_read
 from linert.snapshot import Snapshot
 from linert.grid import thetaintegR
 
@@ -37,6 +38,13 @@ parser.add_argument(
     default=None,
     help="Athena++ output description (default: linert/athena_outputs.py).",
 )
+
+parser.add_argument(
+    "--verbose",
+    action="store_true",
+    help="Print the HDF5 reader's diagnostic output (dataset lists, "
+         "block ranges).",
+)
 parser.add_argument("var", type=str, help="Variable to integrate, e.g. 'rho'.")
 parser.add_argument(
     "--show",
@@ -44,6 +52,13 @@ parser.add_argument(
     help="Display the diagnostic figure (otherwise use the Agg backend).",
 )
 args = parser.parse_args()
+my_athena_read.VERBOSE = args.verbose
+
+
+def _log(*msg, **kwargs):
+    """Diagnostics, shown only with --verbose."""
+    if args.verbose:
+        print(*msg, **kwargs)
 
 directory = args.dir
 name = args.name
@@ -86,7 +101,7 @@ if loaddir:
 
 # Native float64: the njit helpers do not accept big-endian HDF5 arrays.
 x1f, x2f, x3f = (np.asarray(a, dtype=np.float64) for a in snap.grid())
-print('x2f-pi/2',x2f-np.pi/2)
+_log('x2f-pi/2',x2f-np.pi/2)
 x1c = np.sqrt(x1f[:-1]*x1f[1:])
 x2c = 0.5*(x2f[:-1]+x2f[1:])
 x3c = 0.5*(x3f[:-1]+x3f[1:])
@@ -98,9 +113,8 @@ x3c = 0.5*(x3f[:-1]+x3f[1:])
 #np.save('x1c.npy',x1c)
 
 r = x1c
-print ('r')
-print (r)
-print('sigunit',RHOUNIT*LUNIT)
+_log('r', r)
+_log('sigunit',RHOUNIT*LUNIT)
 theta = x2c
 phi = x3c
 nx1 = len(r)

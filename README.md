@@ -179,6 +179,10 @@ EXPORT_SPECIES = {"H2": "H2", "CO": "CO", "C": "C", "HCO+": "HCO+", "N2H+": "N2H
 
 so exporting another species is one extra row, without touching the script.
 
+All four scripts accept `--verbose`, which turns on the HDF5 reader's
+diagnostics (dataset lists, block ranges, subsampling indices); without it the
+readers are silent.
+
 The default convention is:
 
 - `<dir>/<sim>.out1.<step>.athdf` — hydrodynamics: `x1f`, `x2f`, `x3f`,

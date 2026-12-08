@@ -42,12 +42,26 @@ parser.add_argument(
     default=None,
     help="Athena++ output description (default: linert/athena_outputs.py).",
 )
+
+parser.add_argument(
+    "--verbose",
+    action="store_true",
+    help="Print the HDF5 reader's diagnostic output (dataset lists, "
+         "block ranges).",
+)
 parser.add_argument(
     "--show",
     action="store_true",
     help="Display the diagnostic figure (otherwise use the Agg backend).",
 )
 args = parser.parse_args()
+my_athena_read.VERBOSE = args.verbose
+
+
+def _log(*msg, **kwargs):
+    """Diagnostics, shown only with --verbose."""
+    if args.verbose:
+        print(*msg, **kwargs)
 
 directory = args.dir
 name = args.name
@@ -111,8 +125,8 @@ if mag:
 x1f = data1[snap.dataset("x1")][:]*SCALING
 x2f = data1[snap.dataset("x2")][:]
 x3f = data1[snap.dataset("x3")][:]
-print("x2f step",x2f[1]-x2f[0])
-print("x3f",x3f)
+_log("x2f step",x2f[1]-x2f[0])
+_log("x3f",x3f)
 x1c = np.sqrt(x1f[1:]*x1f[:-1])
 x2c = 0.5*(x2f[1:]+x2f[:-1])
 x3c = 0.5*(x3f[1:]+x3f[:-1])
@@ -212,4 +226,4 @@ r0=10
 mu=2.3
 T1=305*r0**-0.57
 hr0=np.sqrt(T1*k_B/mu/M_P)/np.sqrt(G*MSUN/r0/LUNIT)
-print('quick hr0 calc',hr0,T1)
+_log('quick hr0 calc',hr0,T1)

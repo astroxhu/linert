@@ -30,6 +30,7 @@ from matplotlib.widgets import Slider
 from linert import DATA_DIR
 from linert.edgeoncolumn import sph_los_scalar, sph_los_vector
 from linert.emission_lte import parse_radmc_linelist, render_2d_image_rt
+from linert import my_athena_read
 from linert.snapshot import Snapshot
 
 # Athena++ code units used by this simulation setup.
@@ -51,6 +52,12 @@ def parse_args():
         type=str,
         default=None,
         help="Athena++ output description (default: linert/athena_outputs.py).",
+    )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print the HDF5 reader's diagnostic output (dataset lists, "
+             "block ranges).",
     )
     parser.add_argument(
         "--moment0",
@@ -202,6 +209,7 @@ def moment0_map(image_cube, lines, target_id, velocity_grid):
 
 def main():
     args = parse_args()
+    my_athena_read.VERBOSE = args.verbose
 
     snap = load_snapshot(args.dir, args.name, args.step, args.config)
 

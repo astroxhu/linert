@@ -9,6 +9,17 @@ by the export scripts in this repository.
 import numpy as np
 import h5py
 
+#: Print diagnostic information from the readers.  The command-line drivers set
+#: this when ``--verbose`` is given; by default the readers are silent.
+VERBOSE = False
+
+
+def _log(*args, **kwargs):
+    """Print only when :data:`VERBOSE` is set."""
+    if VERBOSE:
+        print(*args, **kwargs)
+
+
 
 def readhdf5(filename,varlist=None,num_prim=5,b2s=True):
   with h5py.File(filename,'r') as f:
@@ -17,22 +28,22 @@ def readhdf5(filename,varlist=None,num_prim=5,b2s=True):
       data_indices = []
       for varx in varlist:
         #data_indices.append(f.attrs['VariableNames'][:].index(varx))
-        #print(varx)
+        #_log(varx)
         quantities.append(varx.encode('UTF-8'))
         data_indices.append(np.where(f.attrs['VariableNames'][:]==varx.encode('UTF-8'))[0][0])
-      #print('quantity_indices',data_indices)
-      #print(varx)
-      #print('VariableNames',f.attrs['VariableNames'][:])
+      #_log('quantity_indices',data_indices)
+      #_log(varx)
+      #_log('VariableNames',f.attrs['VariableNames'][:])
     else:# quantities is None:
       quantities = f.attrs['VariableNames'][:]
       data_indices = np.arange(len(quantities))
-    print('VariableNames',f.attrs['VariableNames'][:]) 
+    _log('VariableNames',f.attrs['VariableNames'][:]) 
 #    quantities = f.attrs[b'VariableNames'][:]
-    print('quantities',quantities)
-    #print(len(quantities))
+    _log('quantities',quantities)
+    #_log(len(quantities))
     if b'rho' in quantities:
       prim=True
-      #print(f[b'prim'])
+      #_log(f[b'prim'])
       data_num=len(quantities)
     else:
       prim=False
@@ -66,7 +77,7 @@ def readhdf5(filename,varlist=None,num_prim=5,b2s=True):
     num_blocks=f.attrs[b'NumMeshBlocks']
     logical_locations = f[b'LogicalLocations'][:]
     for block_num in range(num_blocks):
-      #print(block_num)
+      #_log(block_num)
       s=1
       block_location = logical_locations[block_num]
       # Calculate fine-level begin indices
@@ -80,7 +91,7 @@ def readhdf5(filename,varlist=None,num_prim=5,b2s=True):
       io_vals = range(s)
       jo_vals = range(s) if dim >= 2 else (0,)
       ko_vals = range(s) if dim == 3 else (0,)
-      #print(il,jl,kl)
+      #_log(il,jl,kl)
      #for q,dataset,index in zip(quantities,quantity_datasets,quantity_indices):
       #index_q=0
       for index in data_indices: #range(data_num):
@@ -95,7 +106,7 @@ def readhdf5(filename,varlist=None,num_prim=5,b2s=True):
               if(prim and index<num_prim):
 #  data[q][kl:ku,jl:ju,il:iu]
                 data[q][kl+ko:ku+ko:s,jl+jo:ju+jo:s,il+io:iu+io:s] = f[b'prim'][index,block_num,:]
-#          print(q,dataset,index)
+#          _log(q,dataset,index)
               elif(prim):
                 data[q][kl:ku,jl:ju,il:iu] = f[b'B'][index-num_prim,block_num,:]
               else:
@@ -108,8 +119,8 @@ def readhdf5gh(filename):
   NG=2
   with h5py.File(filename,'r') as f:
     quantities = f.attrs['VariableNames'][:]
-    print(quantities)
-    print(len(quantities))
+    _log(quantities)
+    _log(len(quantities))
     if 'rho' in quantities:
       prim=True
       data_num=len(quantities)
@@ -129,7 +140,7 @@ def readhdf5gh(filename):
       dim = 2
     else:
       dim = 1
-    print(nx3,nx2,nx1)
+    _log(nx3,nx2,nx1)
     data={}
     # get coord
     for d in range(1,4):
@@ -141,12 +152,12 @@ def readhdf5gh(filename):
     # Go through blocks in data file
     num_blocks=f.attrs['NumMeshBlocks']
     logical_locations = f['LogicalLocations'][:]
-    print("logical locations X2",max(logical_locations[:,1]))
+    _log("logical locations X2",max(logical_locations[:,1]))
     for block_num in range(num_blocks):
-      #print (block_num)
+      #_log(block_num)
       s=1
       block_location = logical_locations[block_num]
-      #print("block_location",block_location)
+      #_log("block_location",block_location)
       # Calculate fine-level begin indices
       il = block_location[0] * (block_size[0]-2*NG) * s+NG
       jl = block_location[1] * (block_size[1]-2*NG) * s+NG if dim >= 2 else 0
@@ -159,7 +170,7 @@ def readhdf5gh(filename):
       io_vals = range(s)
       jo_vals = range(s) if dim >= 2 else (0,)
       ko_vals = range(s) if dim == 3 else (0,)
-      #print(il,jl,kl)
+      #_log(il,jl,kl)
      #for q,dataset,index in zip(quantities,quantity_datasets,quantity_indices):
       for index in range(data_num):
         q=quantities[index]
@@ -168,7 +179,7 @@ def readhdf5gh(filename):
             for io in io_vals:
               if(prim and index<5):
 #  data[q][kl:ku,jl:ju,il:iu]
-                #print(q,index,np.shape(f['prim'][index,block_num,:])\
+                #_log(q,index,np.shape(f['prim'][index,block_num,:])\
                 #     ,np.shape(f['prim'][index,block_num,:,NG:-NG,NG:-NG]),\
                 #     np.shape(data[q][kl+ko:ku+ko:s,jl+jo:ju+jo:s,il+io:iu+io:s]))
                 if(block_location[0]==0):
@@ -193,16 +204,16 @@ def readhdf5gh(filename):
 def readhdf5ref(filename,level=0,subsample=False,minvar=None):
   with h5py.File(filename,'r') as f:
     varmin=1e40
-    print(f.__dict__)
-    print(f.attrs.keys())
+    _log(f.__dict__)
+    _log(f.attrs.keys())
     for key in f.attrs.keys():
-      print(key,f.attrs[key])
-    print(f.keys())
+      _log(key,f.attrs[key])
+    _log(f.keys())
     for key in f.keys():
-      print(key,f[key])
+      _log(key,f[key])
     quantities = f.attrs['VariableNames'][:]
-    print(quantities)
-    print(len(quantities))
+    _log(quantities)
+    _log(len(quantities))
     cons=False
     prim=False
     if b'rho' in quantities:
@@ -222,7 +233,7 @@ def readhdf5ref(filename,level=0,subsample=False,minvar=None):
     #quantity_datasets=['prim','prim','prim','prim','prim','B','B','B']
     #quantity_indices=[0,1,2,3,4,5,6,7]
     levels = f['Levels'][:]
-    print("list of level",levels)
+    _log("list of level",levels)
     nx1=root_grid_size[0]*2**level
     nx2=root_grid_size[1]*2**level if root_grid_size[1] > 1 else 1
     nx3=root_grid_size[2]*2**level if root_grid_size[2] > 1 else 1
@@ -281,13 +292,13 @@ def readhdf5ref(filename,level=0,subsample=False,minvar=None):
 
     #for q in quantities:
     #  data[q]=np.zeros((nx3,nx2,nx1))
-    #print('x1c',len(data['x1v']),'x2c',len(data['x2v']),'x3c',len(data['x3v']))
+    #_log('x1c',len(data['x1v']),'x2c',len(data['x2v']),'x3c',len(data['x3v']))
     # Go through blocks in data file
     num_blocks=f.attrs['NumMeshBlocks']
     logical_locations = f['LogicalLocations'][:]
     for block_num in range(num_blocks):
       blk=dict()
-    #  print(block_num)
+    #  _log(block_num)
       block_level = levels[block_num]
       
       block_location = logical_locations[block_num,:]
@@ -318,13 +329,13 @@ def readhdf5ref(filename,level=0,subsample=False,minvar=None):
       data.append(blk) 
   #np.save(filename[:-6]+".lvl"+"%01d" % level,data)
     if minvar is not None:
-      print( "minimum ",minvar," is: ",varmin)
-      print("at Block #",minblk, " with level= ",f['Levels'][minblk])
-      print("x1 range:",f['x1f'][minblk,0],f['x1f'][minblk,-1])
-      print("x2 range:",f['x2f'][minblk,0],f['x2f'][minblk,-1])
-      print("x3 range:",f['x3f'][minblk,0],f['x3f'][minblk,-1])
+      _log( "minimum ",minvar," is: ",varmin)
+      _log("at Block #",minblk, " with level= ",f['Levels'][minblk])
+      _log("x1 range:",f['x1f'][minblk,0],f['x1f'][minblk,-1])
+      _log("x2 range:",f['x2f'][minblk,0],f['x2f'][minblk,-1])
+      _log("x3 range:",f['x3f'][minblk,0],f['x3f'][minblk,-1])
       box=[[f['x1f'][minblk,0],f['x1f'][minblk,-1]],[f['x2f'][minblk,0],f['x2f'][minblk,-1]],[f['x3f'][minblk,0],f['x3f'][minblk,-1]]]
-      print(box)
+      _log(box)
   return data
 
 def readhdf5refnpy(filename,varlist = None, level=0,subsample=False,save=True,b2s=True):
@@ -335,12 +346,12 @@ def readhdf5refnpy(filename,varlist = None, level=0,subsample=False,save=True,b2
       quantities = f.attrs['VariableNames'][:]
     #quantities = [str(q) for q in quantities \
     #    if q != 'x1f' and q != 'x2f' and q != 'x3f']
-    print(f.keys)
-    print(f.attrs.keys)
+    _log(f.keys)
+    _log(f.attrs.keys)
     for k in f.attrs.keys():
-        print(f"{k} => {f.attrs[k]}")
-    print (quantities)
-    print (len(quantities))
+        _log(f"{k} => {f.attrs[k]}")
+    _log(quantities)
+    _log(len(quantities))
     if b'rho' in quantities:
       prim=True
       data_num=len(quantities)
@@ -374,8 +385,8 @@ def readhdf5refnpy(filename,varlist = None, level=0,subsample=False,save=True,b2
       quantity_indices.append(dataset_index)
 
 
-    print('quantity_indices',quantity_indices)
-    print('quantity_datasets',quantity_datasets)
+    _log('quantity_indices',quantity_indices)
+    _log('quantity_datasets',quantity_datasets)
 
     block_size = f.attrs['MeshBlockSize']
     root_grid_size = f.attrs['RootGridSize']
@@ -435,12 +446,12 @@ def readhdf5refnpy(filename,varlist = None, level=0,subsample=False,save=True,b2
       else:
         data[q]=np.zeros((nx3,nx2,nx1))
 
-    print('x1c',len(data['x1v']),'x2c',len(data['x2v']),'x3c',len(data['x3v']))
+    _log('x1c',len(data['x1v']),'x2c',len(data['x2v']),'x3c',len(data['x3v']))
     # Go through blocks in data file
     num_blocks=f.attrs['NumMeshBlocks']
     logical_locations = f['LogicalLocations'][:]
     for block_num in range(num_blocks):
-      print (block_num)
+      _log(block_num)
       block_level = levels[block_num]
       block_location = logical_locations[block_num,:]
 
@@ -458,7 +469,7 @@ def readhdf5refnpy(filename,varlist = None, level=0,subsample=False,save=True,b2
         io_vals = range(s)
         jo_vals = range(s) if dim >= 2 else (0,)
         ko_vals = range(s) if dim == 3 else (0,)
-        print(il,jl,kl)
+        _log(il,jl,kl)
        #for q,dataset,index in zip(quantities,quantity_datasets,quantity_indices):
         for index in range(data_num):
           #idxoffset=quantity_indices[0]
@@ -473,7 +484,7 @@ def readhdf5refnpy(filename,varlist = None, level=0,subsample=False,save=True,b2
                 if(False and prim and index<5):
 #  data[q][kl:ku,jl:ju,il:iu]
                   data[q][kl+ko:ku+ko:s,jl+jo:ju+jo:s,il+io:iu+io:s] = f['prim'][index,block_num,:]
-#          print(q,dataset,index)
+#          _log(q,dataset,index)
                 elif(False and prim):
                   data[q][kl+ko:ku+ko:s,jl+jo:ju+jo:s,il+io:iu+io:s] = f['B'][index-5,block_num,:]
                 else:
@@ -507,7 +518,7 @@ def readhdf5refnpy(filename,varlist = None, level=0,subsample=False,save=True,b2
             elif(False and prim):
               data[q][kl:ku,jl:ju,il:iu] = f['B'][index-5,block_num,o::s,o::s,o::s]
             else:
-              #print(kl,ku,jl,ju,il,iu)
+              #_log(kl,ku,jl,ju,il,iu)
               data[q][kl:ku,jl:ju,il:iu] = f[quantity_datasets[index]][quantity_indices[index],block_num,o::s,o::s,o::s]
 #f['hydro'][index,block_num,o::s,o::s,o::s]
         # Apply exact (volume-weighted) restriction
@@ -527,7 +538,7 @@ def readhdf5refnpy(filename,varlist = None, level=0,subsample=False,save=True,b2
           i_vals = ((ir_vals + block_location[0] * block_size[0]) // s)
           j_vals = ((jr_vals + block_location[1] * block_size[1]) // s)
           k_vals = ((kr_vals + block_location[2] * block_size[2]) // s)
-          print(i_vals,j_vals,k_vals)
+          _log(i_vals,j_vals,k_vals)
           # Accumulate values
           for k,kr in zip(k_vals,kr_vals):
             x3m = f['x3f'][block_num,kr]
@@ -583,7 +594,7 @@ def readhdf5refnpy(filename,varlist = None, level=0,subsample=False,save=True,b2
   return data
 
 def readhdf5refbox(filename,box,varlist = None,level=0,subsample=False,blkout=False,save=True,b2s=True,NG1=0,NG2=0,NG3=0,gh_edge=0,debug=False):
-  print('box',box)
+  _log('box',box)
   with h5py.File(filename,'r') as f:
     if varlist is not None:
       quantities = varlist
@@ -596,8 +607,8 @@ def readhdf5refbox(filename,box,varlist = None,level=0,subsample=False,blkout=Fa
       print(f.attrs.keys)
       for k in f.attrs.keys():
         print(f"{k} => {f.attrs[k]}")
-    print (quantities)
-    print (len(quantities))
+    _log(quantities)
+    _log(len(quantities))
     if b'rho' in quantities:
       prim=True
       data_num=len(quantities)
@@ -629,8 +640,8 @@ def readhdf5refbox(filename,box,varlist = None,level=0,subsample=False,blkout=Fa
         dataset_index = var_num - dataset_sizes_cumulative[dataset_num-1]
       quantity_datasets.append(dataset_names[dataset_num])
       quantity_indices.append(dataset_index)
-    print('quantity_indices',quantity_indices)
-    print('quantity_datasets',quantity_datasets)
+    _log('quantity_indices',quantity_indices)
+    _log('quantity_datasets',quantity_datasets)
     block_size = f.attrs['MeshBlockSize']
     root_grid_size = f.attrs['RootGridSize']
     #quantity_datasets=['prim','prim','prim','prim','prim','B','B','B']
@@ -642,7 +653,7 @@ def readhdf5refbox(filename,box,varlist = None,level=0,subsample=False,blkout=Fa
     lx1 = nx1 // block_size[0]
     lx2 = nx2 // block_size[1]
     lx3 = nx3 // block_size[2]
-    print('dimension',nx3,nx2,nx1)
+    _log('dimension',nx3,nx2,nx1)
     if nx3 > 1:
       dim = 3
     elif nx2 > 1:
@@ -690,7 +701,7 @@ def readhdf5refbox(filename,box,varlist = None,level=0,subsample=False,blkout=Fa
     offset = [0,0,0]
     blklist=[]
     for block_num in range(num_blocks):
-      #print (block_num)
+      #_log(block_num)
       block_level = levels[block_num]
       block_location = logical_locations[block_num,:]
       in_count=0
@@ -706,7 +717,7 @@ def readhdf5refbox(filename,box,varlist = None,level=0,subsample=False,blkout=Fa
             xmaxar[d-1]=xmax
       if in_count==3:
         blklist.append(block_num)
-    print('box range',xminar,xmaxar)
+    _log('box range',xminar,xmaxar)
     for d in range(1,4):
       start_index = np.argmin(abs(data['x'+repr(d)+'ff']- xminar[d-1]))
       offset[d-1]=start_index
@@ -747,13 +758,13 @@ def readhdf5refbox(filename,box,varlist = None,level=0,subsample=False,blkout=Fa
       return datablk
 
     for block_num in blklist:
-      #print('block_num',block_num)
+      #_log('block_num',block_num)
       block_level = levels[block_num]
       block_location = logical_locations[block_num,:]
       for d in range(1,4):
         xmin = f['x'+repr(d)+'f'][block_num][0]
         xmax = f['x'+repr(d)+'f'][block_num][-1]
-     #   print('x'+repr(d)+'f',xmin,xmax)
+     #   _log('x'+repr(d)+'f',xmin,xmax)
 
       if block_level <= level:
         s = 2**(level-block_level)
@@ -771,7 +782,7 @@ def readhdf5refbox(filename,box,varlist = None,level=0,subsample=False,blkout=Fa
         io_vals = range(s)
         jo_vals = range(s) if dim >= 2 else (0,)
         ko_vals = range(s) if dim == 3 else (0,)
-    #    print(il,iu,jl,ju,kl,ku,'s',s)
+    #    _log(il,iu,jl,ju,kl,ku,'s',s)
         #for q,dataset,index in zip(quantities,quantity_datasets,quantity_indices):
         for index in range(data_num):
           #idxoffset=quantity_indices[0]
@@ -784,7 +795,7 @@ def readhdf5refbox(filename,box,varlist = None,level=0,subsample=False,blkout=Fa
             for jo in jo_vals:
               for io in io_vals:
                 #for dataset in quantity_datasets:
-                #print('data shape',np.shape(data[q][kl+ko:ku+ko:s,jl+jo:ju+jo:s,il+io:iu+io:s]),kl,ku,ko,s,q,np.shape(data[q]))
+                #_log('data shape',np.shape(data[q][kl+ko:ku+ko:s,jl+jo:ju+jo:s,il+io:iu+io:s]),kl,ku,ko,s,q,np.shape(data[q]))
                 if NG1==0 and NG2==0 and NG3==0:
                   data[q][kl+ko:ku+ko:s,jl+jo:ju+jo:s,il+io:iu+io:s] =\
                f[quantity_datasets[index]][quantity_indices[index],block_num,:]
@@ -815,7 +826,7 @@ def readhdf5refbox(filename,box,varlist = None,level=0,subsample=False,blkout=Fa
           ku = kl + (block_size[2]-2*NG3) // s if dim == 3 else 1
           # Calculate fine-level offset (nearest cell at or below center) 
           o = int(s/2 - 1) # why not always 0?
-          #print(il,iu,jl,ju,kl,ku,'s',s,'o',o)
+          #_log(il,iu,jl,ju,kl,ku,'s',s,'o',o)
           # Assign values
           for index in range(data_num):
             if b2s:
@@ -829,7 +840,7 @@ def readhdf5refbox(filename,box,varlist = None,level=0,subsample=False,blkout=Fa
             elif(False and prim):
               data[q][kl:ku,jl:ju,il:iu] = f['B'][index-5,block_num,o::s,o::s,o::s]
             elif NG1==0 and NG2==0 and NG3==0:
-              #print(kl,ku,jl,ju,il,iu)
+              #_log(kl,ku,jl,ju,il,iu)
               if debug:
                 print('data shape',np.shape(data[q][kl:ku,jl:ju,il:iu]),s)
               data[q][kl:ku,jl:ju,il:iu] = f[quantity_datasets[index]][quantity_indices[index],block_num,o::s,o::s,o::s]
@@ -852,7 +863,7 @@ def readhdf5refbox(filename,box,varlist = None,level=0,subsample=False,blkout=Fa
           i_vals = ((ir_vals + block_location[0] * block_size[0]) // s)
           j_vals = ((jr_vals + block_location[1] * block_size[1]) // s)
           k_vals = ((kr_vals + block_location[2] * block_size[2]) // s)
-          #print(i_vals,j_vals,k_vals)
+          #_log(i_vals,j_vals,k_vals)
           # Accumulate values
           for k,kr in zip(k_vals,kr_vals):
             x3m = f['x3f'][block_num,kr]

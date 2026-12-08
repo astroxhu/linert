@@ -42,6 +42,7 @@ from linert import DATA_DIR
 from linert.contour_analyzer import ContourAnalyzer
 from linert.edgeoncolumn import sph_los_scalar, sph_los_vector
 from linert.emission_lte import parse_radmc_linelist, render_2d_image_rt
+from linert import my_athena_read
 from linert.snapshot import Snapshot
 
 # Athena++ code units used by this simulation setup.
@@ -64,6 +65,12 @@ def parse_args():
         type=str,
         default=None,
         help="Athena++ output description (default: linert/athena_outputs.py).",
+    )
+    parser.add_argument(
+        "--verbose",
+        action="store_true",
+        help="Print the HDF5 reader's diagnostic output (dataset lists, "
+             "block ranges).",
     )
     parser.add_argument(
         "--incl",
@@ -204,6 +211,7 @@ def load_contour_inputs(directory, step, distance_pc):
 
 def main():
     args = parse_args()
+    my_athena_read.VERBOSE = args.verbose
 
     q_func, lines = parse_radmc_linelist(args.linelist)
 
