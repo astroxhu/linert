@@ -220,9 +220,10 @@ linert/
 
 **Dependencies.** Python 3.8+, `numpy` and `numba` (both required — the Monte
 Carlo inner loops are `@njit(parallel=True)`); `matplotlib` only for the
-interactive image display of `scatter_camera.py`; the local `pypackage`
-(`my_athena_read`) only for the optional Athena++ snapshot mode of
-`scatter_camera.py`. Both scripts read an existing RADMC-3D model directory
+interactive image display of `scatter_camera.py`; `h5py` plus the bundled
+`linert.my_athena_read` (or a `my_athena_read` module on `PYTHONPATH`) only
+for the optional Athena++ snapshot mode of `scatter_camera.py`. Both scripts
+read an existing RADMC-3D model directory
 (`amr_grid.inp`, `dust_density.inp`, `dustopac.inp`, `dustkappa_*.inp`,
 `stars.inp`, `wavelength_micron.inp`, plus `radmc3d.inp`; a regular spherical
 grid and a single dust species are required) and do **not** need RADMC-3D

@@ -34,12 +34,17 @@ if __package__ in (None, ""):  # "python mc/scatter_camera.py" as well as "-m"
     sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
     __package__ = "mc"
 
-# Optional: only the Athena++ snapshot mode needs the local ``pypackage``.
-sys.path.append("/Users/xiaohu/Google Drive/Research/pypackage")
+# Optional: only the Athena++ snapshot mode needs an HDF5 snapshot reader.
+# Use the copy shipped with this repository first, then a ``my_athena_read``
+# module on ``PYTHONPATH`` (the author's ``pypackage``); without either, the
+# RADMC-3D-directory mode still works.
 try:
-    import my_athena_read
-except ImportError:  # RADMC-3D-directory mode works without it
-    my_athena_read = None
+    from linert import my_athena_read
+except ImportError:
+    try:
+        import my_athena_read
+    except ImportError:
+        my_athena_read = None
 
 from .camera_rt import (  # noqa: E402
     _camera_image, _scattering_source, _tau_to_exit, _thermal_source,
