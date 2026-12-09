@@ -52,6 +52,7 @@ from .camera_rt import (  # noqa: E402
 from .radmc_io import (  # noqa: E402
     observer_basis, read_radmc_dustopac, read_radmc_field, read_radmc_grid,
     read_radmc_scattering_mode, read_radmc_stars, star_lnu,
+    write_radmc_field,
 )
 from .rt_common import (  # noqa: E402
     AU, M_P, dust_mass, gas_temperature, make_dust_density, planck_bnu,
@@ -85,6 +86,13 @@ def parse_args():
         action="store_false")
     p.add_argument("--dust-temp-max", type=float, default=np.inf)
     p.add_argument("--dust-z-over-r-max", type=float, default=np.inf)
+    p.add_argument(
+        "--dust-file", default=None,
+        help="RADMC-format dust density (default: <dir>/dust_density.inp); "
+             "if it exists it is used instead of computing the dust")
+    p.add_argument(
+        "--no-save-dust", action="store_true",
+        help="do not write the computed dust density file")
     p.add_argument("--mean-molecular-weight", type=float, default=2.3)
     p.add_argument("--star-mass", type=float, default=1.0)
     p.add_argument("--star-temp", type=float, default=4250.0)
@@ -201,21 +209,34 @@ def main():
         thetaf = np.asarray(out1["x2f"], dtype=np.float64)
         phif = np.asarray(out1["x3f"], dtype=np.float64)
 
-        needs_temp = (args.dust_scale_height_ratio != 1.0
-                      or np.isfinite(args.dust_temp_max)
-                      or args.include_thermal or args.thermal_source)
-        if needs_temp:
-            out2 = my_athena_read.readhdf5(os.path.join(
-                args.dir, f"{args.name}.out2.{args.step}.athdf"))
-            temperature = gas_temperature(out2, args.temperature_field,
-                                          gas.shape)
+        shape = (phif.size - 1, thetaf.size - 1, rf.size - 1)
+        dust_path = args.dust_file or os.path.join(args.dir,
+                                                   "dust_density.inp")
+        if os.path.exists(dust_path):
+            print(f"using existing dust density file: {dust_path}")
+            print("  (--dust-to-gas, --dust-scale-height-ratio and the dust "
+                  "masks are ignored)")
+            density = np.asarray(read_radmc_field(dust_path, shape)[0],
+                                 dtype=np.float64)
         else:
-            temperature = np.zeros_like(gas)
-        dust = make_dust_density(gas, temperature, rf, thetaf, args)
-        density = np.asarray(dust, dtype=np.float64)
-        if density.ndim != 3:
-            density = density[None, :, :]
-        print(f"dust mass={dust_mass(dust, rf, thetaf, phif):.6g} g; "
+            needs_temp = (args.dust_scale_height_ratio != 1.0
+                          or np.isfinite(args.dust_temp_max)
+                          or np.isfinite(args.dust_z_over_r_max)
+                          or args.include_thermal or args.thermal_source)
+            if needs_temp:
+                out2 = my_athena_read.readhdf5(os.path.join(
+                    args.dir, f"{args.name}.out2.{args.step}.athdf"))
+                temperature = gas_temperature(out2, args.temperature_field,
+                                              gas.shape)
+            else:
+                temperature = np.zeros_like(gas)
+            density = np.asarray(
+                make_dust_density(gas, temperature, rf, thetaf, args),
+                dtype=np.float64)
+            if not args.no_save_dust:
+                write_radmc_field(dust_path, density)
+                print(f"wrote dust density file: {dust_path}")
+        print(f"dust mass={dust_mass(density, rf, thetaf, phif):.6g} g; "
               f"grid=({density.shape[0]},{density.shape[1]},"
               f"{density.shape[2]}) nphi={phif.shape[0]-1}")
         kabs, ksca, g = read_dust_opacity(args.opacity, args.wavelength)

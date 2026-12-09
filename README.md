@@ -263,8 +263,8 @@ linert/
 Carlo inner loops are `@njit(parallel=True)`); `matplotlib` only for the
 interactive image display of `scatter_camera.py`; `h5py` plus the bundled
 `linert.my_athena_read` (or a `my_athena_read` module on `PYTHONPATH`) only
-for the optional Athena++ snapshot mode of `scatter_camera.py`. Both scripts
-read an existing RADMC-3D model directory
+for the optional Athena++ snapshot mode of `mctherm.py` and
+`scatter_camera.py`. Both scripts can read an existing RADMC-3D model directory
 (`amr_grid.inp`, `dust_density.inp`, `dustopac.inp`, `dustkappa_*.inp`,
 `stars.inp`, `wavelength_micron.inp`, plus `radmc3d.inp`; a regular spherical
 grid and a single dust species are required) and do **not** need RADMC-3D
@@ -302,6 +302,24 @@ python mc/mctherm.py --radmc-dir path/to/model \
 - Output `dust_temperature_mc.dat` is in RADMC-3D `dust_temperature.dat`
   format; rename it to `dust_temperature.dat` to feed `radmc3d image` or
   `radmc3d sed`.
+An Athena++ snapshot can be heated directly:
+
+```bash
+python mc/mctherm.py <dir> <sim> <step> --star-temp 5780 --star-radius 1 \
+    --dust-to-gas 0.01 --opacity dustkappa_silicate.inp \
+    --write-model radmc_model/
+```
+
+- In the snapshot mode the dust density is built from the gas density
+  (`--rho-field`, `--rho-is-mass`, `--dust-to-gas`, optional settling with
+  `--dust-scale-height-ratio`, masks `--dust-temp-max` and
+  `--dust-z-over-r-max`) and written to `<dir>/dust_density.inp`. On later runs
+  that file is read as is and the dust parameters are ignored (a message says
+  so), so the dust model can be inspected or edited once and reused.
+- `--write-model DIR` writes the whole model in RADMC-3D format
+  (`amr_grid.inp`, `dust_density.inp`, `dustopac.inp`, `dustkappa_*.inp`,
+  `stars.inp`, `wavelength_micron.inp`, `radmc3d.inp`), so `radmc3d mctherm`
+  or `radmc3d image` can be run on exactly the same input.
 - `--nphot` is the number of photon packages per iteration; 1e6 on the
   240×192×1 d10b4 model runs in about one minute on 8 threads.
 - `--niter` / `--tol` control the lambda iteration, `--temp-floor` the
@@ -336,6 +354,10 @@ python mc/scatter_camera.py <dir> <sim> <step> --wavelength 1.6 \
   function (needs `dust_temperature.dat` / the `T` field);
   `--thermal-source` emits thermal photons in the Monte Carlo as well
   (multiple scattering of the re-emitted radiation).
+- In the snapshot mode the dust density is built from the gas density and
+  cached as `<dir>/dust_density.inp`; if that file exists it is used instead
+  (same rule as `mctherm.py`). `--dust-file` points at another file and
+  `--no-save-dust` disables writing it.
 - `--include-direct` adds the attenuated central point source. It is off by
   default, so a RADMC-3D reference image that contains the unresolved star
   will have a much larger total flux than the camera output.

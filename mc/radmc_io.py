@@ -8,6 +8,7 @@ Only regular spherical RADMC-3D grids are supported (``amr_grid.inp`` with
 """
 
 import os
+import shutil
 
 import numpy as np
 
@@ -146,3 +147,91 @@ def observer_basis(incl_deg, phi_deg, posang_deg):
     xaxis = np.array([cos_p, -sin_p, 0.0])
     yaxis = np.cross(n, xaxis)
     return n, xaxis, yaxis
+
+
+# ---------------------------------------------------------------------------
+# Writers: the same formats, so the tools can hand a model to RADMC-3D
+# ---------------------------------------------------------------------------
+def write_radmc_grid(path, rf_cm, thetaf, phif):
+    """Write ``amr_grid.inp`` for a regular spherical grid (r in cm)."""
+    rf_cm = np.asarray(rf_cm, dtype=np.float64)
+    thetaf = np.asarray(thetaf, dtype=np.float64)
+    phif = np.asarray(phif, dtype=np.float64)
+    with open(path, "w", encoding="utf-8") as stream:
+        stream.write("1\n0\n100\n0\n1 1 0\n")
+        stream.write("%d %d %d\n" % (rf_cm.size - 1, thetaf.size - 1,
+                                      phif.size - 1))
+        for values in (rf_cm, thetaf, phif):
+            for value in values:
+                stream.write(" %.12e\n" % value)
+
+
+def write_radmc_field(path, data):
+    """Write a single-species field (``dust_density.inp`` or temperature)."""
+    data = np.asarray(data, dtype=np.float64)
+    with open(path, "w", encoding="utf-8") as stream:
+        stream.write("1\n%d\n1\n" % data.size)
+        for value in data.ravel():
+            stream.write(" %.12e\n" % value)
+
+
+def write_wavelength_grid(path, wavelengths_micron):
+    """Write ``wavelength_micron.inp``."""
+    wavelengths_micron = np.asarray(wavelengths_micron, dtype=np.float64)
+    with open(path, "w", encoding="utf-8") as stream:
+        stream.write("%d\n" % wavelengths_micron.size)
+        for value in wavelengths_micron:
+            stream.write(" %.12e\n" % value)
+
+
+def write_radmc_stars(path, temperature, radius_cm, mass_g,
+                      wavelengths_micron):
+    """Write ``stars.inp`` (format 2) for a single blackbody star."""
+    wavelengths_micron = np.asarray(wavelengths_micron, dtype=np.float64)
+    with open(path, "w", encoding="utf-8") as stream:
+        stream.write("2\n1 %d\n\n" % wavelengths_micron.size)
+        stream.write(" %.12e  %.12e  0.000000e+00  0.000000e+00  0.000000e+00\n\n"
+                     % (radius_cm, mass_g))
+        for value in wavelengths_micron:
+            stream.write(" %.12e\n" % value)
+        stream.write("\n%.12e\n" % (-temperature))
+
+
+def write_dustopac(path, opacity_name):
+    """Write ``dustopac.inp`` for one thermal grain species."""
+    with open(path, "w", encoding="utf-8") as stream:
+        stream.write("2               Format number of this file\n")
+        stream.write("1               Number of dust species\n")
+        stream.write("=" * 76 + "\n")
+        stream.write("1               Way in which this dust species is read\n")
+        stream.write("0               0=Thermal grain\n")
+        stream.write("%-14s Extension of name of dustkappa_***.inp file\n"
+                     % opacity_name)
+        stream.write("-" * 76 + "\n")
+
+
+def write_model(directory, rf_cm, thetaf, phif, density, opacity_name,
+                opacity_path, wavelengths_micron, temperature, radius_cm,
+                mass_g, radmc3d_inp="nphot = 100000\nscattering_mode_max = 1\n"
+                                     "tgas_eq_tdust = 0\n"):
+    """Write a complete single-species RADMC-3D model directory."""
+    os.makedirs(directory, exist_ok=True)
+    write_radmc_grid(os.path.join(directory, "amr_grid.inp"),
+                     rf_cm, thetaf, phif)
+    write_radmc_field(os.path.join(directory, "dust_density.inp"), density)
+    write_dustopac(os.path.join(directory, "dustopac.inp"), opacity_name)
+    shutil.copyfile(opacity_path,
+                    os.path.join(directory, "dustkappa_%s.inp" % opacity_name))
+    write_wavelength_grid(os.path.join(directory, "wavelength_micron.inp"),
+                          wavelengths_micron)
+    write_radmc_stars(os.path.join(directory, "stars.inp"), temperature,
+                      radius_cm, mass_g, wavelengths_micron)
+    if radmc3d_inp:
+        with open(os.path.join(directory, "radmc3d.inp"), "w",
+                  encoding="utf-8") as stream:
+            stream.write(radmc3d_inp)
+
+
+def default_wavelength_grid(nlam=160, lam_min=0.1, lam_max=1.0e4):
+    """Logarithmic wavelength grid in micron (RADMC-3D style)."""
+    return np.geomspace(lam_min, lam_max, int(nlam))
