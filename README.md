@@ -305,11 +305,16 @@ python mc/mctherm.py --radmc-dir path/to/model \
 An Athena++ snapshot can be heated directly:
 
 ```bash
-python mc/mctherm.py <dir> <sim> <step> --star-temp 5780 --star-radius 1 \
+python mc/mctherm.py <dir> <sim> <step> \
     --dust-to-gas 0.01 --opacity dustkappa_silicate.inp \
     --write-model radmc_model/
 ```
 
+- In the snapshot mode the star is a blackbody chosen with `--star`
+  (`solar` = 5780 K, 1 R☉ — the default — or `ttauri` = 4250 K, 2.3 R☉).
+  `--star-temp` / `--star-radius` override the preset; giving either of them
+  makes `--star` inert (a warning is printed). The effective parameters are
+  echoed at start-up, together with a reminder of the T Tauri preset.
 - In the snapshot mode the dust density is built from the gas density
   (`--rho-field`, `--rho-is-mass`, `--dust-to-gas`, optional settling with
   `--dust-scale-height-ratio`, masks `--dust-temp-max` and
@@ -358,6 +363,10 @@ python mc/scatter_camera.py <dir> <sim> <step> --wavelength 1.6 \
   cached as `<dir>/dust_density.inp`; if that file exists it is used instead
   (same rule as `mctherm.py`). `--dust-file` points at another file and
   `--no-save-dust` disables writing it.
+- The star is the same `--star solar|ttauri` blackbody as in `mctherm.py`
+  (default `solar`); `--star-temp` / `--star-radius` override it. With
+  `--radmc-dir` the star is taken from `stars.inp` and these options are
+  ignored with a note.
 - `--include-direct` adds the attenuated central point source. It is off by
   default, so a RADMC-3D reference image that contains the unresolved star
   will have a much larger total flux than the camera output.

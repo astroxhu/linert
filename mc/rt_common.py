@@ -6,6 +6,8 @@ Monte Carlo, grid geometry or I/O lives here.  It is shared by
 :mod:`mc.mctherm` and :mod:`mc.scatter_camera`.
 """
 
+import warnings
+
 import numpy as np
 from numba import njit
 
@@ -193,3 +195,49 @@ def _sample_cdf(cdf, u):
         else:
             hi = mid
     return lo
+
+
+#: Blackbody presets for the ``--star`` option: T [K], R [solar radii].
+STAR_PRESETS = {
+    "solar": (5780.0, 1.0),
+    "ttauri": (4250.0, 2.3),
+}
+
+
+def resolve_star(args):
+    """Resolve ``--star`` / ``--star-temp`` / ``--star-radius``.
+
+    ``--star`` picks a preset (``solar`` is the default); an explicit
+    ``--star-temp`` or ``--star-radius`` overrides the preset and makes the
+    ``--star`` option inert (with a warning).  The effective parameters are
+    also written back into ``args`` and announced on stdout, so a run can be
+    traced from its log.
+    """
+    explicit = (args.star_temp is not None) or (args.star_radius is not None)
+    kind = args.star or "solar"
+    if args.star is not None and explicit:
+        warnings.warn(
+            "--star is ignored because --star-temp/--star-radius were given",
+            stacklevel=2)
+        kind = "custom"
+    elif explicit:
+        kind = "custom"
+
+    temperature, radius = STAR_PRESETS.get(kind, STAR_PRESETS["solar"])
+    if args.star_temp is not None:
+        temperature = args.star_temp
+    if args.star_radius is not None:
+        radius = args.star_radius
+
+    args.star_temp = temperature
+    args.star_radius = radius
+    if kind == "solar":
+        print("star: solar (5780 K, 1 Rsun); we suggest T Tauri parameters "
+              "for a disk, e.g. --star ttauri "
+              "(--star-temp 4250 --star-radius 2.3)")
+    elif kind == "ttauri":
+        print(f"star: T Tauri preset (4250 K, 2.3 Rsun)")
+    else:
+        print(f"star: T = {temperature:g} K, R = {radius:g} Rsun "
+              f"(--star ignored)")
+    return temperature, radius

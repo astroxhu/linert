@@ -47,6 +47,7 @@ from .radmc_io import (  # noqa: E402
 )
 from .rt_common import (  # noqa: E402
     AU, C, M_P, M_SUN, R_SUN, _sample_cdf, make_dust_density, planck_bnu,
+    resolve_star,
 )
 
 try:  # optional: only the Athena++ snapshot mode needs an HDF5 reader
@@ -439,9 +440,14 @@ def parse_args():
                         "instead of computing the dust")
     p.add_argument("--no-save-dust", action="store_true",
                    help="do not write the computed dust density file")
-    p.add_argument("--star-temp", type=float, default=4250.0)
-    p.add_argument("--star-radius", type=float, default=2.3,
-                   help="stellar radius in solar radii")
+    p.add_argument("--star", choices=("solar", "ttauri"), default=None,
+                   help="stellar blackbody preset (default: solar, i.e. "
+                        "5780 K and 1 Rsun); ignored if --star-temp or "
+                        "--star-radius is given")
+    p.add_argument("--star-temp", type=float, default=None,
+                   help="stellar temperature in K (overrides --star)")
+    p.add_argument("--star-radius", type=float, default=None,
+                   help="stellar radius in solar radii (overrides --star)")
     p.add_argument("--star-mass", type=float, default=1.0,
                    help="stellar mass in solar masses (settling only)")
     p.add_argument("--opacity", default="dustkappa.dat",
@@ -473,6 +479,12 @@ def parse_args():
 
 def main():
     args = parse_args()
+    if args.radmc_dir:
+        if args.star or args.star_temp is not None or args.star_radius is not None:
+            print("note: --star/--star-temp/--star-radius are ignored with "
+                  "--radmc-dir (stars.inp is used)")
+    else:
+        resolve_star(args)
     if args.threads > 0:
         set_num_threads(args.threads)
     start = time.time()
