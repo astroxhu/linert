@@ -219,8 +219,27 @@ def calculate_single_line_alpha(target_id, T, n_H2, q_interp, line_data):
 
 
 
-def ray_tracing1d(target_id, s_grid, T_array, n_H2_array, v_mac_array, q_interp, line_data, 
-                   I_bg_nu=0.0, vkms=0.0, widthkms=20.0, nlam=200):
+def _nonlte_alpha_and_source(populations, target_line, T, n_H2):
+    """Integrated alpha (cm^-1 Hz) and source function (erg s^-1 cm^-2 Hz^-1 sr^-1)
+    for a line, from non-LTE level fractions.
+
+    ``target_line`` is ``(lower_level, upper_level, A_ul, nu_0, g_l, g_u)``.
+    """
+    h = 6.62607015e-27
+    c = 2.99792458e10
+    low, up, A_ul, nu_0, g_l, g_u = target_line
+    x_l = populations.level_fraction(low, T, n_H2)
+    x_u = populations.level_fraction(up, T, n_H2)
+    ratio = np.maximum(x_l * g_u / np.maximum(x_u * g_l, 1e-300), 1e-300)
+    alpha_int = ((c**2) / (8.0 * np.pi * nu_0**2) * A_ul * (g_u / g_l)
+                 * n_H2 * x_l * (1.0 - 1.0 / ratio))
+    source = (2.0 * h * nu_0**3 / c**2) / np.maximum(ratio - 1.0, 1e-30)
+    return alpha_int, source
+
+
+def ray_tracing1d(target_id, s_grid, T_array, n_H2_array, v_mac_array, q_interp, line_data,
+                   I_bg_nu=0.0, vkms=0.0, widthkms=20.0, nlam=200,
+                   populations=None):
     """
     1D Ray-Tracing Radiative Transfer solver with flexible grid and background settings.
     
@@ -241,6 +260,14 @@ def ray_tracing1d(target_id, s_grid, T_array, n_H2_array, v_mac_array, q_interp,
     # Fetch the central frequency using the parameters of the first cell
     alpha_int_0, _, lam_um = calculate_single_line_alpha(target_id, T_array[0], n_H2_array[0], q_interp, line_data) 
     nu_0 = c / (lam_um * 1e-4)
+
+    target_line = None
+    if populations is not None:
+        mdl = populations.model
+        tidx = mdl.transition_index(target_id)
+        lo, up = int(mdl.lower[tidx]), int(mdl.upper[tidx])
+        target_line = (lo, up, mdl.A_ul[tidx], mdl.nu[tidx],
+                       mdl.g[lo], mdl.g[up])
     
     # Construct the velocity and frequency grid (RADMC-3D style)
     v_start_cm = (vkms - widthkms) * 1e5
@@ -269,7 +296,11 @@ def ray_tracing1d(target_id, s_grid, T_array, n_H2_array, v_mac_array, q_interp,
         v_mac = v_mac_array[i]
         
         # Calculate local properties
-        alpha_int_local, _, _ = calculate_single_line_alpha(target_id, T_local, n_local, q_interp, line_data)
+        if populations is None:
+            alpha_int_local, _, _ = calculate_single_line_alpha(target_id, T_local, n_local, q_interp, line_data)
+        else:
+            alpha_int_local = _nonlte_alpha_and_source(
+                populations, target_line, T_local, n_local)[0]
         v_th_local = np.sqrt(2.0 * k_B * T_local / m_H2)
         delta_nu_D_local = (nu_0 / c) * v_th_local
         
@@ -298,8 +329,9 @@ def ray_tracing1d(target_id, s_grid, T_array, n_H2_array, v_mac_array, q_interp,
     return v_obs_grid / 1e5, I_nu_current, tau_nu_total
 
 
-def render_2d_image_rt(target_id, zgridf, T3d, gas3d, v3d, q_interp, line_data, 
-                       I_bg_nu=0.0, vkms=0.0, widthkms=10.0, nlam=200):
+def render_2d_image_rt(target_id, zgridf, T3d, gas3d, v3d, q_interp, line_data,
+                       I_bg_nu=0.0, vkms=0.0, widthkms=10.0, nlam=200,
+                       populations=None):
     """
     Computes the 2D emergent intensity image (Data Cube) from 3D gas distributions.
     Optimized for performance.
@@ -320,6 +352,12 @@ def render_2d_image_rt(target_id, zgridf, T3d, gas3d, v3d, q_interp, line_data,
     g_up = line_data['g_up'][idx]
     
     nu_0 = c / lam_cm
+    target_line = None
+    if populations is not None:
+        mdl = populations.model
+        lo, up = int(mdl.lower[idx]), int(mdl.upper[idx])
+        target_line = (lo, up, mdl.A_ul[idx], mdl.nu[idx],
+                       mdl.g[lo], mdl.g[up])
     cross_section_prefactor = (c**2) / (8 * np.pi * nu_0**2)
     B_nu_prefactor = (2.0 * h * nu_0**3 / c**2)
     h_nu_k_B = (h * nu_0) / k_B
@@ -349,13 +387,17 @@ def render_2d_image_rt(target_id, zgridf, T3d, gas3d, v3d, q_interp, line_data,
         
         ds = (zgridf[i+1, :, :] - zgridf[i, :, :])[np.newaxis, :, :]
         
-        # Inlined calculate_single_line_alpha for speed
-        Q_T = q_interp(T_local)
-        boltzmann_factor = (g_up / Q_T) * np.exp(-E_low_k_B / T_local)
-        stim_emission = -np.expm1(-h_nu_k_B / T_local)
-        
-        sigma_int_local = cross_section_prefactor * A_ul * boltzmann_factor * stim_emission
-        alpha_int_local = n_local * sigma_int_local
+        if populations is None:
+            # Inlined calculate_single_line_alpha for speed
+            Q_T = q_interp(T_local)
+            boltzmann_factor = (g_up / Q_T) * np.exp(-E_low_k_B / T_local)
+            stim_emission = -np.expm1(-h_nu_k_B / T_local)
+
+            sigma_int_local = cross_section_prefactor * A_ul * boltzmann_factor * stim_emission
+            alpha_int_local = n_local * sigma_int_local
+        else:
+            alpha_int_local, B_nu_local = _nonlte_alpha_and_source(
+                populations, target_line, T_local, n_local)
         
         # Thermal broadening
         v_th_local = np.sqrt(2.0 * k_B * T_local / m_H2)
@@ -370,9 +412,10 @@ def render_2d_image_rt(target_id, zgridf, T3d, gas3d, v3d, q_interp, line_data,
         d_tau_nu = alpha_int_local * phi_nu_local * ds
         tau_nu_total += d_tau_nu
         
-        # Local Source Function (Planck function)
-        planck_x = np.minimum(h_nu_k_B / T_local, 700.0)
-        B_nu_local = B_nu_prefactor / np.expm1(planck_x)
+        if populations is None:
+            # Local Source Function (Planck function)
+            planck_x = np.minimum(h_nu_k_B / T_local, 700.0)
+            B_nu_local = B_nu_prefactor / np.expm1(planck_x)
         
         # Radiative transfer equation
         exp_d_tau = np.exp(-d_tau_nu)

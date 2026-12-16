@@ -19,13 +19,34 @@ in disk surfaces, inner disks, and magnetized disk winds.
 
 ## Scientific Method
 
-`linert` assumes local thermodynamic equilibrium (LTE) and solves the formal
-solution of radiative transfer along each line of sight. For a transition with
-rest frequency $\nu_0$, the lower-level population is
+`linert` solves the formal solution of radiative transfer along each line of
+sight. Level populations come from an **optically thin non-LTE** statistical
+equilibrium solver by default (:mod:`linert.populations`); the previous LTE
+treatment is used when ``--lte`` is given. For a transition with rest
+frequency $\nu_0$, the lower-level population in the LTE case is
 
 $$
 \frac{n_l}{n_{\rm tot}} = \frac{g_l}{Q(T)}\exp\left(-\frac{E_l}{k_{\rm B}T}\right),
 $$
+
+and in the non-LTE case $n_l/n_{\rm H_2}$ and $n_u/n_{\rm H_2}$ are the
+solutions of
+
+$$
+\sum_j \left(n_j R_{j\to i} - n_i R_{i\to j}\right) = 0,
+\qquad \sum_i n_i = n_{\rm H_2},
+$$
+
+with radiative rates $R_{ul} = A_{ul} + B_{ul} J_\nu$,
+$R_{lu} = B_{lu} J_\nu$ and collisional rates
+$R_{ul} = n_{\rm H_2}\gamma_{ul}(T)$,
+$R_{lu} = n_{\rm H_2}(g_u/g_l)e^{-h\nu/kT}\gamma_{ul}(T)$. The background
+field is the CMB (2.73 K) and the medium is assumed optically thin in the
+lines, so there is no line trapping. The numerical solution is tabulated on a
+(log T, log n) grid and interpolated along the ray, so the cost is independent
+of the cube size. Collisional rates use a hard-sphere model
+($\gamma = \sigma v$, $\sigma = 10^{-16}$ cm$^2$) unless a proper rate table
+is supplied to `PopulationTable`.
 
 where $Q(T)$ is the partition function interpolated from the RADMC-3D line
 list. The integrated absorption coefficient is
@@ -225,6 +246,7 @@ linert/
 │   ├── contour_analyzer.py
 │   ├── edgeoncolumn.py
 │   ├── emission_lte.py
+│   ├── populations.py      # optically thin non-LTE level populations
 │   ├── filldata.py
 │   ├── grid.py
 │   ├── athena_outputs.py   # file/dataset names of the Athena++ outputs
@@ -383,7 +405,8 @@ python mc/scatter_camera.py <dir> <sim> <step> --wavelength 1.6 \
 | File | Purpose |
 | --- | --- |
 | `linert/edgeoncolumn.py` | Observer-oriented line-of-sight sampling, RADMC-3D viewing rotations, geometric ray grid. |
-| `linert/emission_lte.py` | RADMC-3D line-list parser, partition-function interpolation, LTE absorption coefficient, 1D and 2D ray tracing. |
+| `linert/emission_lte.py` | RADMC-3D line-list parser, partition-function interpolation, LTE/non-LTE absorption coefficient and source function, 1D and 2D ray tracing. |
+| `linert/populations.py` | Optically thin non-LTE statistical-equilibrium populations (collisions + CMB), tabulated and interpolated. |
 | `linert/grid.py` | Minimal spherical-grid helpers (`find_left_njit`, coordinate rotations, cylindrical integrals). |
 | `linert/contour_analyzer.py` | Shapely-based contour, emitting-area, and enclosed-mass calculations. |
 | `linert/my_athena_read.py` | HDF5 reader for Athena++ `.athdf` snapshots. |
@@ -416,9 +439,13 @@ density $N_{\rm H_2}=2M_{\rm contour}/A_{\rm contour}$.
 
 ## Physical Assumptions and Limitations
 
-- **LTE level populations.** Non-LTE effects, radiative pumping, and
-  fluorescence are not included. The method is best suited to warm, dense gas
-  where collisions dominate.
+- **Level populations.** By default an optically thin non-LTE statistical
+  equilibrium is solved (collisions + CMB, no line trapping); use `--lte` for
+  the previous LTE treatment. Radiative pumping by the central star or the
+  dust continuum, line trapping (escape probability / $\Lambda$-iteration) and
+  fluorescence are not included. Collisional rates use a hard-sphere
+  approximation unless a table is supplied; the ortho/para ratio is taken at
+  its thermal value.
 - **No dust continuum or scattering.** The calculation is pure line emission
   with a zero background; dust attenuation and dust emission are neglected.
 - **No line overlap.** Each transition is rendered independently.

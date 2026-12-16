@@ -67,6 +67,12 @@ def parse_args():
         help="Athena++ output description (default: linert/athena_outputs.py).",
     )
     parser.add_argument(
+        "--lte",
+        action="store_true",
+        help="Use LTE level populations instead of the optically thin "
+             "non-LTE solver.",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Print the HDF5 reader's diagnostic output (dataset lists, "
@@ -215,6 +221,13 @@ def main():
 
     q_func, lines = parse_radmc_linelist(args.linelist)
 
+    populations = None
+    if not args.lte:
+        from linert.populations import PopulationTable
+        populations = PopulationTable(q_func, lines)
+        print("non-LTE level populations (optically thin, CMB background); "
+              "use --lte for LTE")
+
     # H2 S(1)-S(9) line IDs from the bundled h2linenumber.txt table.
     target_ids = [49, 74, 97, 120, 140, 164, 187, 209, 234]
     line_names = ["s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9"]
@@ -281,6 +294,7 @@ def main():
             lines,
             nlam=nlam,
             widthkms=widthkms,
+            populations=populations,
         )
 
         idx = np.where(lines["id"] == target_id)[0][0]

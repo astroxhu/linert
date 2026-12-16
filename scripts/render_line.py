@@ -54,6 +54,12 @@ def parse_args():
         help="Athena++ output description (default: linert/athena_outputs.py).",
     )
     parser.add_argument(
+        "--lte",
+        action="store_true",
+        help="Use LTE level populations instead of the optically thin "
+             "non-LTE solver.",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Print the HDF5 reader's diagnostic output (dataset lists, "
@@ -227,6 +233,13 @@ def main():
     q_func, lines = parse_radmc_linelist(args.linelist)
     target_id = args.target_id
 
+    populations = None
+    if not args.lte:
+        from linert.populations import PopulationTable
+        populations = PopulationTable(q_func, lines)
+        print("non-LTE level populations (optically thin, CMB background); "
+              "use --lte for LTE")
+
     start_time = time.time()
 
     gas3d, t3d, v3d, zgridf, xpix, ypix = build_line_of_sight_cubes(
@@ -243,6 +256,7 @@ def main():
         lines,
         nlam=nlam,
         widthkms=widthkms,
+        populations=populations,
     )
 
     elapsed = time.time() - start_time
